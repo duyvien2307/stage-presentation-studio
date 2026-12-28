@@ -347,6 +347,8 @@ function handleMessage({ data }) {
     animationStep = nextStep;
   } else if (data?.type === "video-sync") {
     syncVideo(data);
+  } else if (data?.type === "blackout") {
+    stage.classList.toggle("is-blackout", Boolean(data.active));
   } else if (data?.type === "aspect-ratio") {
     aspectMode = data.mode ?? "auto";
     fitStage(naturalStageRatio);
@@ -390,3 +392,19 @@ window.addEventListener("pagehide", () => {
 
 fitStage();
 updateFullscreenButton();
+
+document.addEventListener("keydown", (event) => {
+  if (event.key === "PageDown" || event.key === "ArrowRight" || event.key === "ArrowDown" || event.key === "Enter") {
+    event.preventDefault();
+    send({ type: "projector-key", action: "next" });
+  } else if (event.key === "PageUp" || event.key === "ArrowLeft" || event.key === "ArrowUp" || event.key === "Backspace") {
+    event.preventDefault();
+    send({ type: "projector-key", action: "prev" });
+  } else if (event.key === " ") {
+    event.preventDefault();
+    send({ type: "projector-key", action: currentKind === "mp4" ? "toggle-video" : "next" });
+  } else if (event.key === "." || event.key === "b" || event.key === "B") {
+    event.preventDefault();
+    send({ type: "projector-key", action: "blackout" });
+  }
+});

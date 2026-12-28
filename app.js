@@ -28,12 +28,16 @@ const fileName = document.querySelector("#file-name");
 const slideCounter = document.querySelector("#slide-counter");
 const previousButton = document.querySelector("#previous-slide");
 const nextButton = document.querySelector("#next-slide");
-const musicSelect = document.querySelector("#music-select");
+const connectAudioFolderButton = document.querySelector("#connect-audio-folder");
+const audioFolderBrowser = document.querySelector("#audio-folder-browser");
+const audioFolderName = document.querySelector("#audio-folder-name");
+const audioFolderFiles = document.querySelector("#audio-folder-files");
 const audioControls = document.querySelector("#audio-controls");
 const audioToggle = document.querySelector("#audio-toggle");
 const audioTitle = document.querySelector("#audio-track-title");
 const audioTime = document.querySelector("#audio-time");
 const audioProgress = document.querySelector("#audio-progress");
+const fadeOutButton = document.querySelector("#fade-out-button");
 const muteButton = document.querySelector("#mute-button");
 const uploadedAudio = document.querySelector("#uploaded-audio");
 const customAudioName = document.querySelector("#custom-audio-name");
@@ -72,6 +76,7 @@ let currentFileUrl = null;
 let currentContentFile = null;
 let audioUrl = null;
 let connectedDirectory = null;
+let audioDirectory = null;
 let projectorChannel = null;
 let projectorWindow = null;
 const remoteSessionId = (crypto.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
@@ -119,23 +124,16 @@ let slideCount = 0;
 let slideIndex = 0;
 let slideTransitions = [];
 let slideAnimations = [];
+let hiddenSlides = new Set();
 let animationStep = 0;
 let stageRatio = 16 / 9;
 let naturalStageRatio = 16 / 9;
 let autoplayTimer = null;
-let audioContext = null;
-let musicGain = null;
-let musicTimer = null;
 let musicPlaying = false;
 let muted = false;
-let soundNodes = [];
-let musicStartedAt = 0;
-let musicElapsed = 0;
 let musicTrack = "none";
-const tracks = {
-  ambient: { name: "Quiet atmosphere", chords: [[261.63, 329.63, 392], [220, 261.63, 329.63], [174.61, 220, 261.63], [196, 246.94, 293.66]], duration: 4, waveform: "sine" },
-  pulse: { name: "Slow motion", chords: [[220, 329.63], [196, 293.66], [174.61, 261.63], [196, 293.66]], duration: 2.5, waveform: "triangle" }
-};
+let audioFadeRaf = 0;
+let audioFadeTimer = null;
 
 function setLoading(loading, message = "Preparing your presentation…") {
   loadingOverlay.classList.toggle("hidden", !loading);
@@ -214,12 +212,19 @@ function resetMedia() {
   slideIndex = 0;
   slideTransitions = [];
   slideAnimations = [];
+  hiddenSlides = new Set();
   animationStep = 0;
   clearSlideStrip();
   updateSlideControls();
   fileChip.classList.add("hidden");
   title.textContent = "Untitled presentation";
   syncContentToProjector();
+}
+
+function toggleVideoPlayback() {
+  if (!isVideoActive()) return;
+  if (videoPlayer.paused) videoPlayer.play().catch(() => {});
+  else videoPlayer.pause();
 }
 
 function isVideoActive() {
@@ -246,8 +251,8 @@ function updateSlideControls() {
       ? `${formatVideoTime(videoPlayer.currentTime)} / ${formatVideoTime(videoPlayer.duration)}`
       : "VIDEO";
   } else {
-    previousButton.disabled = !isSlides || (slideIndex <= 0 && animationStep === 0);
-    nextButton.disabled = !isSlides || (slideIndex >= slideCount - 1 && animationStep >= effectCount);
+    previousButton.disabled = !isSlides || (findNextVisibleSlide(slideIndex, -1) === -1 && animationStep === 0);
+    nextButton.disabled = !isSlides || (findNextVisibleSlide(slideIndex, 1) === -1 && animationStep >= effectCount);
     previousButton.setAttribute("aria-label", animationStep > 0 ? "Previous effect" : "Previous slide");
     nextButton.setAttribute("aria-label", animationStep < effectCount ? "Play next effect" : "Next slide");
     slideCounter.textContent = isSlides ? `${slideIndex + 1} / ${slideCount}` : "— / —";
@@ -255,11 +260,19 @@ function updateSlideControls() {
   syncRemoteState();
 }
 
-function moveSlide(direction) {
+function findNextVisibleSlide(fromIndex, direction) {
+  const step = direction >= 0 ? 1 : -1;
+  for (let idx = fromIndex + step; idx >= 0 && idx < slideCount; idx += step) {
+    if (!hiddenSlides.has(idx)) return idx;
+  }
+  return -1;
+}
+
+function jumpToSlide(targetIndex) {
   if (!slideCount) return;
-  const nextIndex = Math.max(0, Math.min(slideCount - 1, slideIndex + direction));
-  if (nextIndex === slideIndex) return;
-  slideIndex = nextIndex;
+  const clamped = Math.max(0, Math.min(slideCount - 1, targetIndex));
+  if (clamped === slideIndex) return;
+  slideIndex = clamped;
   animationStep = 0;
   pptxPreviewer?.renderSingleSlide(slideIndex);
   resetSlideAnimations(pptxContainer, slideIndex, slideAnimations[slideIndex] ?? []);
@@ -268,6 +281,16 @@ function moveSlide(direction) {
   updateActiveSlideThumb();
   updateSlideControls();
   sendToProjector({ type: "slide", index: slideIndex, transition: slideTransitions[slideIndex], animationStep });
+}
+
+function moveSlide(direction) {
+  if (!slideCount || direction === 0) return;
+  const step = direction > 0 ? 1 : -1;
+  const nextIndex = Math.abs(direction) === 1
+    ? findNextVisibleSlide(slideIndex, step)
+    : Math.max(0, Math.min(slideCount - 1, slideIndex + direction));
+  if (nextIndex === -1 || nextIndex === slideIndex) return;
+  jumpToSlide(nextIndex);
 }
 
 function nextPresentationStep() {
@@ -336,9 +359,9 @@ function fitPreviewerToViewport(previewer, viewport) {
   previewer.renderSingleSlide(slideIndex);
 }
 
-async function loadRemainingSlideEffects(presentation, generation, cacheEntry = null) {
+async function loadRemainingSlideEffects(presentation, generation, cacheEntry = null, startIndex = 1) {
   const total = presentation?.slides?.length ?? 0;
-  for (let i = 1; i < total; i += 1) {
+  for (let i = startIndex; i < total; i += 1) {
     if (generation !== contentLoadGeneration) return;
     const [transition, animations] = await Promise.all([
       readSlideTransition(presentation, i),
@@ -408,7 +431,22 @@ function scheduleNextDeckPreload(generation) {
       // Background preload is best-effort
     }
   };
-  if (typeof requestIdleCallback === "function") {
+  if (typeof ResizeObserver === "function") {
+  let resizeRaf = 0;
+  const viewportResizeObserver = new ResizeObserver(() => {
+    if (!pptxPreviewer) return;
+    cancelAnimationFrame(resizeRaf);
+    resizeRaf = requestAnimationFrame(() => {
+      if (!pptxPreviewer) return;
+      fitPreviewerToViewport(pptxPreviewer, pptxViewport);
+      restoreSlideAnimationProgress(pptxContainer, slideIndex, slideAnimations[slideIndex] ?? [], animationStep);
+      fitCurrentSlide();
+    });
+  });
+  viewportResizeObserver.observe(pptxViewport);
+}
+
+if (typeof requestIdleCallback === "function") {
     requestIdleCallback(runPreload, { timeout: 3000 });
   } else {
     setTimeout(runPreload, 800);
@@ -426,9 +464,10 @@ async function openPowerPoint(file, generation) {
     pptxContainer.replaceChildren(cached.slot);
     slideTransitions = cached.slideTransitions;
     slideAnimations = cached.slideAnimations;
+    hiddenSlides = cached.hiddenSlides ?? new Set();
     applyStageAspectRatio(cached.stageRatio);
     slideCount = cached.slideCount;
-    slideIndex = 0;
+    slideIndex = hiddenSlides.has(0) ? Math.max(0, findNextVisibleSlide(-1, 1)) : 0;
     animationStep = 0;
     buildSlideStrip(cached.previewer);
     requestAnimationFrame(() => {
@@ -483,14 +522,20 @@ async function openPowerPoint(file, generation) {
     const totalSlides = previewer.slideCount || 0;
     slideTransitions = new Array(totalSlides).fill(null);
     slideAnimations = new Array(totalSlides).fill([]);
-    if (totalSlides > 0) {
-      const [firstTransition, firstAnimations] = await Promise.all([
-        readSlideTransition(presentation, 0),
-        readSlideAnimationsForSlide(presentation, 0)
-      ]);
+    hiddenSlides = new Set();
+    const initialEffectCount = Math.min(5, totalSlides);
+    if (initialEffectCount > 0) {
+      const initialResults = await Promise.all(
+        Array.from({ length: initialEffectCount }, (_, idx) => Promise.all([
+          readSlideTransition(presentation, idx),
+          readSlideAnimationsForSlide(presentation, idx)
+        ]))
+      );
       if (generation !== contentLoadGeneration) return;
-      slideTransitions[0] = firstTransition;
-      slideAnimations[0] = firstAnimations;
+      initialResults.forEach(([t, a], idx) => {
+        slideTransitions[idx] = t;
+        slideAnimations[idx] = a;
+      });
     }
     const naturalRatio = presentation.width / presentation.height;
     applyStageAspectRatio(naturalRatio);
@@ -498,19 +543,23 @@ async function openPowerPoint(file, generation) {
     slideIndex = 0;
     animationStep = 0;
     buildSlideStrip(previewer);
-    fitPreviewerToViewport(previewer, pptxViewport);
-    resetSlideAnimations(pptxContainer, slideIndex, slideAnimations[slideIndex] ?? []);
-    playSlideTransition(pptxContainer, slideIndex, slideTransitions[slideIndex]);
-    fitCurrentSlide();
+    requestAnimationFrame(() => {
+      if (generation !== contentLoadGeneration) return;
+      fitPreviewerToViewport(previewer, pptxViewport);
+      resetSlideAnimations(pptxContainer, slideIndex, slideAnimations[slideIndex] ?? []);
+      playSlideTransition(pptxContainer, slideIndex, slideTransitions[slideIndex]);
+      fitCurrentSlide();
+    });
     pptxContainer.scrollTop = 0;
     const cacheEntry = {
       slot,
       previewer,
       slideTransitions,
       slideAnimations,
+      hiddenSlides,
       stageRatio: naturalRatio,
       slideCount: totalSlides,
-      effectsLoaded: false
+      effectsLoaded: initialEffectCount >= totalSlides
     };
     cacheDeckEntry(cacheKey, cacheEntry);
     stageLabel.textContent = "POWERPOINT READY";
@@ -518,7 +567,9 @@ async function openPowerPoint(file, generation) {
     updateSlideControls();
     syncContentToProjector();
     if (autoplayToggle.checked) startAutoplay();
-    loadRemainingSlideEffects(presentation, generation, cacheEntry);
+    if (initialEffectCount < totalSlides) {
+      loadRemainingSlideEffects(presentation, generation, cacheEntry, initialEffectCount);
+    }
     scheduleNextDeckPreload(generation);
   } catch (error) {
     if (generation !== contentLoadGeneration) return;
@@ -568,119 +619,6 @@ async function openContentFile(file, options = {}) {
     }
   }
   renderMediaQueue();
-
-function clearSlideStrip() {
-  slideThumbObserver?.disconnect();
-  slideThumbObserver = null;
-  slideStripDock.classList.add("hidden");
-  slideStrip.replaceChildren();
-  slideStripCount.textContent = "0 slides";
-}
-
-function renderSlideThumbnail(previewer, frame, index) {
-  if (!previewer?.htmlRender || !previewer.pptx?.slides?.[index]) return;
-  const render = previewer.htmlRender;
-  const prevWrapper = render.wrapper;
-  const prevScale = render.scale;
-  const prevPort = render.renderPort;
-  const prevViewPort = render.options.viewPort;
-  const thumbW = frame.clientWidth || 130;
-  const thumbH = frame.clientHeight || 73;
-  const thumbScale = Math.min(thumbW / previewer.pptx.width, thumbH / previewer.pptx.height);
-  try {
-    frame.replaceChildren();
-    render.wrapper = frame;
-    render.scale = thumbScale;
-    render.renderPort = {
-      width: previewer.pptx.width * thumbScale,
-      height: previewer.pptx.height * thumbScale,
-      left: 0,
-      top: 0
-    };
-    render.options.viewPort = { width: thumbW, height: thumbH };
-    render.renderSlide(index);
-    const rendered = frame.firstElementChild;
-    if (rendered) {
-      rendered.style.position = "relative";
-      rendered.style.top = `${Math.max(0, Math.round((thumbH - previewer.pptx.height * thumbScale) / 2))}px`;
-    }
-  } finally {
-    render.wrapper = prevWrapper;
-    render.scale = prevScale;
-    render.renderPort = prevPort;
-    render.options.viewPort = prevViewPort;
-  }
-}
-
-function updateActiveSlideThumb() {
-  const cards = slideStrip.querySelectorAll(".slide-thumb-card");
-  cards.forEach((card, index) => {
-    const active = index === slideIndex;
-    card.classList.toggle("is-active", active);
-    if (active) {
-      card.scrollIntoView({ behavior: "smooth", block: "nearest", inline: "center" });
-    }
-  });
-}
-
-function buildSlideStrip(previewer) {
-  clearSlideStrip();
-  if (!previewer || !slideCount) return;
-  slideStripDock.classList.remove("hidden");
-  slideStripCount.textContent = `${slideCount} slide${slideCount === 1 ? "" : "s"}`;
-
-  const ratio = previewer.pptx.width / previewer.pptx.height;
-  const thumbH = Math.max(58, Math.min(96, Math.round(130 / (ratio || 16 / 9))));
-
-  const fragment = document.createDocumentFragment();
-  for (let i = 0; i < slideCount; i += 1) {
-    const card = document.createElement("button");
-    card.type = "button";
-    card.className = `slide-thumb-card${i === slideIndex ? " is-active" : ""}`;
-    card.dataset.slideIndex = String(i);
-    card.setAttribute("aria-label", `Go to slide ${i + 1}`);
-
-    const frame = document.createElement("div");
-    frame.className = "slide-thumb-frame";
-    frame.style.height = `${thumbH}px`;
-
-    const label = document.createElement("span");
-    label.className = "slide-thumb-num";
-    label.textContent = `Slide ${String(i + 1).padStart(2, "0")}`;
-
-    card.append(frame, label);
-    card.addEventListener("click", () => {
-      if (i !== slideIndex) {
-        moveSlide(i - slideIndex);
-      }
-    });
-    fragment.append(card);
-  }
-  slideStrip.append(fragment);
-
-  slideThumbObserver = new IntersectionObserver((entries) => {
-    for (const entry of entries) {
-      if (!entry.isIntersecting) continue;
-      const card = entry.target;
-      slideThumbObserver?.unobserve(card);
-      const idx = Number(card.dataset.slideIndex);
-      const frame = card.querySelector(".slide-thumb-frame");
-      if (frame && Number.isInteger(idx) && pptxPreviewer === previewer) {
-        renderSlideThumbnail(previewer, frame, idx);
-      }
-    }
-  }, { root: slideStrip, rootMargin: "140px" });
-
-  slideStrip.querySelectorAll(".slide-thumb-card").forEach((card) => {
-    slideThumbObserver.observe(card);
-  });
-}
-
-slideStripCollapseButton.addEventListener("click", () => {
-  const collapsed = slideStripDock.classList.toggle("is-collapsed");
-  slideStripCollapseButton.textContent = collapsed ? "▴" : "▾";
-  slideStripCollapseButton.setAttribute("aria-expanded", String(!collapsed));
-});
   currentFileUrl = URL.createObjectURL(file);
   currentContentFile = file;
   fileChip.classList.remove("hidden");
@@ -735,128 +673,7 @@ document.querySelector("#remove-file").addEventListener("click", () => {
   resetMedia();
   renderMediaQueue();
 
-function clearSlideStrip() {
-  slideThumbObserver?.disconnect();
-  slideThumbObserver = null;
-  slideStripDock.classList.add("hidden");
-  slideStrip.replaceChildren();
-  slideStripCount.textContent = "0 slides";
-}
 
-function renderSlideThumbnail(previewer, frame, index) {
-  if (!previewer?.htmlRender || !previewer.pptx?.slides?.[index]) return;
-  const render = previewer.htmlRender;
-  const prevWrapper = render.wrapper;
-  const prevScale = render.scale;
-  const prevPort = render.renderPort;
-  const prevViewPort = render.options.viewPort;
-  const thumbW = frame.clientWidth || 130;
-  const thumbH = frame.clientHeight || 73;
-  const thumbScale = Math.min(thumbW / previewer.pptx.width, thumbH / previewer.pptx.height);
-  try {
-    frame.replaceChildren();
-    render.wrapper = frame;
-    render.scale = thumbScale;
-    render.renderPort = {
-      width: previewer.pptx.width * thumbScale,
-      height: previewer.pptx.height * thumbScale,
-      left: 0,
-      top: 0
-    };
-    render.options.viewPort = { width: thumbW, height: thumbH };
-    render.renderSlide(index);
-    const rendered = frame.firstElementChild;
-    if (rendered) {
-      rendered.style.position = "relative";
-      rendered.style.top = `${Math.max(0, Math.round((thumbH - previewer.pptx.height * thumbScale) / 2))}px`;
-    }
-  } finally {
-    render.wrapper = prevWrapper;
-    render.scale = prevScale;
-    render.renderPort = prevPort;
-    render.options.viewPort = prevViewPort;
-  }
-}
-
-function updateActiveSlideThumb() {
-  const cards = slideStrip.querySelectorAll(".slide-thumb-card");
-  cards.forEach((card, index) => {
-    const active = index === slideIndex;
-    card.classList.toggle("is-active", active);
-    if (active) {
-      card.scrollIntoView({ behavior: "smooth", block: "nearest", inline: "center" });
-    }
-  });
-}
-
-function buildSlideStrip(previewer) {
-  clearSlideStrip();
-  if (!previewer || !slideCount) return;
-  slideStripDock.classList.remove("hidden");
-  slideStripCount.textContent = `${slideCount} slide${slideCount === 1 ? "" : "s"}`;
-
-  const ratio = previewer.pptx.width / previewer.pptx.height;
-  const thumbH = Math.max(58, Math.min(96, Math.round(130 / (ratio || 16 / 9))));
-
-  const fragment = document.createDocumentFragment();
-  for (let i = 0; i < slideCount; i += 1) {
-    const card = document.createElement("button");
-    card.type = "button";
-    card.className = `slide-thumb-card${i === slideIndex ? " is-active" : ""}`;
-    card.dataset.slideIndex = String(i);
-    card.setAttribute("aria-label", `Go to slide ${i + 1}`);
-
-    const frame = document.createElement("div");
-    frame.className = "slide-thumb-frame";
-    frame.style.height = `${thumbH}px`;
-
-    const label = document.createElement("span");
-    label.className = "slide-thumb-num";
-    label.textContent = `Slide ${String(i + 1).padStart(2, "0")}`;
-
-    card.append(frame, label);
-    card.addEventListener("click", () => {
-      if (i !== slideIndex) {
-        moveSlide(i - slideIndex);
-      }
-    });
-    fragment.append(card);
-  }
-  slideStrip.append(fragment);
-
-  slideThumbObserver = new IntersectionObserver((entries) => {
-    for (const entry of entries) {
-      if (!entry.isIntersecting) continue;
-      const card = entry.target;
-      slideThumbObserver?.unobserve(card);
-      const idx = Number(card.dataset.slideIndex);
-      const frame = card.querySelector(".slide-thumb-frame");
-      if (frame && Number.isInteger(idx) && pptxPreviewer === previewer) {
-        renderSlideThumbnail(previewer, frame, idx);
-      }
-    }
-  }, { root: slideStrip, rootMargin: "140px" });
-
-  slideStrip.querySelectorAll(".slide-thumb-card").forEach((card) => {
-    slideThumbObserver.observe(card);
-  });
-}
-
-slideStripCollapseButton.addEventListener("click", () => {
-  const collapsed = slideStripDock.classList.toggle("is-collapsed");
-  slideStripCollapseButton.textContent = collapsed ? "▴" : "▾";
-  slideStripCollapseButton.setAttribute("aria-expanded", String(!collapsed));
-});
-
-if (typeof requestIdleCallback === "function") {
-  requestIdleCallback(() => {
-    pptxModulePromise ??= import("pptx-preview");
-  }, { timeout: 2500 });
-} else {
-  setTimeout(() => {
-    pptxModulePromise ??= import("pptx-preview");
-  }, 1500);
-}
   title.textContent = "Untitled presentation";
 });
 
@@ -901,6 +718,18 @@ function openProjectorWindow() {
     } else if (data?.type === "projector-visible") {
       projectorHint.textContent = "Projector window is ready. Move it to the second screen and choose Enter full screen.";
       projectorHint.classList.remove("hidden");
+    } else if (data?.type === "projector-key") {
+      if (data.action === "next" || data.action === "prev" || data.action === "toggle-video") {
+        if (isVideoActive()) {
+          toggleVideoPlayback();
+        } else if (slideCount) {
+          if (data.action === "prev") previousPresentationStep();
+          else nextPresentationStep();
+        }
+      } else if (data.action === "blackout") {
+        const active = document.body.classList.toggle("is-blackout");
+        sendToProjector({ type: "blackout", active });
+      }
     }
   });
   const projectorUrl = new URL("projection.html", location.href);
@@ -921,6 +750,9 @@ projectorButton.addEventListener("click", openProjectorWindow);
 for (const eventName of ["play", "pause", "seeking", "seeked", "timeupdate"]) {
   videoPlayer.addEventListener(eventName, () => {
     if (!isVideoActive()) return;
+    if (eventName === "play" && musicPlaying) {
+      fadeOutMusic(1400);
+    }
     const now = performance.now();
     if (eventName === "timeupdate" && now - lastVideoSync < 400) return;
     lastVideoSync = now;
@@ -963,128 +795,7 @@ async function loadConnectedFolder() {
     activeQueueIndex = activeName ? mediaQueue.findIndex((item) => item.name === activeName) : -1;
     renderMediaQueue();
 
-function clearSlideStrip() {
-  slideThumbObserver?.disconnect();
-  slideThumbObserver = null;
-  slideStripDock.classList.add("hidden");
-  slideStrip.replaceChildren();
-  slideStripCount.textContent = "0 slides";
-}
 
-function renderSlideThumbnail(previewer, frame, index) {
-  if (!previewer?.htmlRender || !previewer.pptx?.slides?.[index]) return;
-  const render = previewer.htmlRender;
-  const prevWrapper = render.wrapper;
-  const prevScale = render.scale;
-  const prevPort = render.renderPort;
-  const prevViewPort = render.options.viewPort;
-  const thumbW = frame.clientWidth || 130;
-  const thumbH = frame.clientHeight || 73;
-  const thumbScale = Math.min(thumbW / previewer.pptx.width, thumbH / previewer.pptx.height);
-  try {
-    frame.replaceChildren();
-    render.wrapper = frame;
-    render.scale = thumbScale;
-    render.renderPort = {
-      width: previewer.pptx.width * thumbScale,
-      height: previewer.pptx.height * thumbScale,
-      left: 0,
-      top: 0
-    };
-    render.options.viewPort = { width: thumbW, height: thumbH };
-    render.renderSlide(index);
-    const rendered = frame.firstElementChild;
-    if (rendered) {
-      rendered.style.position = "relative";
-      rendered.style.top = `${Math.max(0, Math.round((thumbH - previewer.pptx.height * thumbScale) / 2))}px`;
-    }
-  } finally {
-    render.wrapper = prevWrapper;
-    render.scale = prevScale;
-    render.renderPort = prevPort;
-    render.options.viewPort = prevViewPort;
-  }
-}
-
-function updateActiveSlideThumb() {
-  const cards = slideStrip.querySelectorAll(".slide-thumb-card");
-  cards.forEach((card, index) => {
-    const active = index === slideIndex;
-    card.classList.toggle("is-active", active);
-    if (active) {
-      card.scrollIntoView({ behavior: "smooth", block: "nearest", inline: "center" });
-    }
-  });
-}
-
-function buildSlideStrip(previewer) {
-  clearSlideStrip();
-  if (!previewer || !slideCount) return;
-  slideStripDock.classList.remove("hidden");
-  slideStripCount.textContent = `${slideCount} slide${slideCount === 1 ? "" : "s"}`;
-
-  const ratio = previewer.pptx.width / previewer.pptx.height;
-  const thumbH = Math.max(58, Math.min(96, Math.round(130 / (ratio || 16 / 9))));
-
-  const fragment = document.createDocumentFragment();
-  for (let i = 0; i < slideCount; i += 1) {
-    const card = document.createElement("button");
-    card.type = "button";
-    card.className = `slide-thumb-card${i === slideIndex ? " is-active" : ""}`;
-    card.dataset.slideIndex = String(i);
-    card.setAttribute("aria-label", `Go to slide ${i + 1}`);
-
-    const frame = document.createElement("div");
-    frame.className = "slide-thumb-frame";
-    frame.style.height = `${thumbH}px`;
-
-    const label = document.createElement("span");
-    label.className = "slide-thumb-num";
-    label.textContent = `Slide ${String(i + 1).padStart(2, "0")}`;
-
-    card.append(frame, label);
-    card.addEventListener("click", () => {
-      if (i !== slideIndex) {
-        moveSlide(i - slideIndex);
-      }
-    });
-    fragment.append(card);
-  }
-  slideStrip.append(fragment);
-
-  slideThumbObserver = new IntersectionObserver((entries) => {
-    for (const entry of entries) {
-      if (!entry.isIntersecting) continue;
-      const card = entry.target;
-      slideThumbObserver?.unobserve(card);
-      const idx = Number(card.dataset.slideIndex);
-      const frame = card.querySelector(".slide-thumb-frame");
-      if (frame && Number.isInteger(idx) && pptxPreviewer === previewer) {
-        renderSlideThumbnail(previewer, frame, idx);
-      }
-    }
-  }, { root: slideStrip, rootMargin: "140px" });
-
-  slideStrip.querySelectorAll(".slide-thumb-card").forEach((card) => {
-    slideThumbObserver.observe(card);
-  });
-}
-
-slideStripCollapseButton.addEventListener("click", () => {
-  const collapsed = slideStripDock.classList.toggle("is-collapsed");
-  slideStripCollapseButton.textContent = collapsed ? "▴" : "▾";
-  slideStripCollapseButton.setAttribute("aria-expanded", String(!collapsed));
-});
-
-if (typeof requestIdleCallback === "function") {
-  requestIdleCallback(() => {
-    pptxModulePromise ??= import("pptx-preview");
-  }, { timeout: 2500 });
-} else {
-  setTimeout(() => {
-    pptxModulePromise ??= import("pptx-preview");
-  }, 1500);
-}
   }
   if (!mediaFiles.length) {
     const emptyMessage = document.createElement("p");
@@ -1203,103 +914,151 @@ function formatTime(seconds) {
   return `${String(minutes).padStart(2, "0")}:${String(remainder).padStart(2, "0")}`;
 }
 
-function clearGeneratedSound() {
-  if (musicTimer) clearInterval(musicTimer);
-  musicTimer = null;
-  for (const node of soundNodes) {
-    try { node.stop(); } catch { /* Nodes may already have stopped. */ }
+function cancelAudioFade() {
+  if (audioFadeRaf) {
+    cancelAnimationFrame(audioFadeRaf);
+    audioFadeRaf = 0;
   }
-  soundNodes = [];
-  musicPlaying = false;
-  musicElapsed = 0;
+  if (audioFadeTimer) {
+    clearTimeout(audioFadeTimer);
+    audioFadeTimer = null;
+  }
+  fadeOutButton.disabled = false;
+  fadeOutButton.textContent = "Fade";
 }
 
-function playGeneratedNote() {
-  if (!musicPlaying || muted || !audioContext || !tracks[musicTrack]) return;
-  const track = tracks[musicTrack];
-  const chordIndex = Math.floor(musicElapsed / track.duration) % track.chords.length;
-  for (const frequency of track.chords[chordIndex]) {
-    const oscillator = audioContext.createOscillator();
-    const gain = audioContext.createGain();
-    oscillator.type = track.waveform;
-    oscillator.frequency.value = frequency;
-    gain.gain.setValueAtTime(0, audioContext.currentTime);
-    gain.gain.linearRampToValueAtTime(0.022 / track.chords[chordIndex].length, audioContext.currentTime + 0.35);
-    gain.gain.exponentialRampToValueAtTime(0.001, audioContext.currentTime + track.duration * 0.95);
-    oscillator.connect(gain).connect(musicGain);
-    oscillator.start();
-    oscillator.stop(audioContext.currentTime + track.duration);
-    soundNodes.push(oscillator);
-    oscillator.addEventListener("ended", () => {
-      soundNodes = soundNodes.filter((node) => node !== oscillator);
-    }, { once: true });
-  }
-  musicElapsed += track.duration;
-  audioTime.textContent = formatTime(musicElapsed);
-  audioProgress.style.width = `${(musicElapsed % (track.duration * track.chords.length)) / (track.duration * track.chords.length) * 100}%`;
+function fadeOutMusic(durationMs = 1500) {
+  if (!musicPlaying || musicTrack !== "upload") return;
+  cancelAudioFade();
+  fadeOutButton.disabled = true;
+  fadeOutButton.textContent = "Fading…";
+
+  const startVol = uploadedAudio.volume;
+  const startTime = performance.now();
+  const step = (now) => {
+    const progress = Math.min(1, (now - startTime) / durationMs);
+    uploadedAudio.volume = Math.max(0, startVol * (1 - progress));
+    if (progress < 1 && musicPlaying && musicTrack === "upload") {
+      audioFadeRaf = requestAnimationFrame(step);
+    } else {
+      audioFadeRaf = 0;
+      pauseMusic();
+      uploadedAudio.volume = 1;
+      fadeOutButton.disabled = false;
+      fadeOutButton.textContent = "Fade";
+      syncRemoteState();
+    }
+  };
+  audioFadeRaf = requestAnimationFrame(step);
 }
 
 async function playMusic() {
-  if (musicTrack === "upload") {
-    await uploadedAudio.play();
-    musicPlaying = true;
-    audioToggle.textContent = "Ⅱ";
-    audioToggle.setAttribute("aria-label", "Pause music");
-    return;
-  }
-  if (!tracks[musicTrack]) return;
-  audioContext ??= new AudioContext();
-  if (!musicGain) {
-    musicGain = audioContext.createGain();
-    musicGain.gain.value = muted ? 0 : 0.65;
-    musicGain.connect(audioContext.destination);
-  }
-  if (audioContext.state === "suspended") await audioContext.resume();
+  if (musicTrack !== "upload") return;
+  cancelAudioFade();
+  uploadedAudio.volume = 0;
+  await uploadedAudio.play();
   musicPlaying = true;
   audioToggle.textContent = "Ⅱ";
   audioToggle.setAttribute("aria-label", "Pause music");
-  playGeneratedNote();
-  musicTimer = setInterval(playGeneratedNote, tracks[musicTrack].duration * 1000);
+  const startTime = performance.now();
+  const fadeIn = (now) => {
+    const progress = Math.min(1, (now - startTime) / 450);
+    uploadedAudio.volume = progress;
+    if (progress < 1 && musicPlaying && musicTrack === "upload") {
+      audioFadeRaf = requestAnimationFrame(fadeIn);
+    } else {
+      audioFadeRaf = 0;
+    }
+  };
+  audioFadeRaf = requestAnimationFrame(fadeIn);
+  syncRemoteState();
 }
 
 function pauseMusic() {
+  cancelAudioFade();
   musicPlaying = false;
   audioToggle.textContent = "▶";
   audioToggle.setAttribute("aria-label", "Play music");
-  if (musicTrack === "upload") {
-    uploadedAudio.pause();
-  } else if (musicTimer) {
-    clearInterval(musicTimer);
-    musicTimer = null;
+  uploadedAudio.pause();
+  uploadedAudio.volume = 1;
+  syncRemoteState();
+}
+
+async function loadAudioFolder() {
+  if (!audioDirectory) return;
+  audioFolderName.textContent = audioDirectory.name;
+  audioFolderFiles.replaceChildren();
+  const soundFiles = [];
+  for await (const entry of audioDirectory.values()) {
+    if (entry.kind !== "file") continue;
+    const extension = entry.name.split(".").pop().toLowerCase();
+    if (["mp3", "wav", "ogg", "m4a", "aac", "flac"].includes(extension)) {
+      soundFiles.push({ entry, extension });
+    }
+  }
+  soundFiles.sort((left, right) => left.entry.name.localeCompare(right.entry.name));
+  if (!soundFiles.length) {
+    const emptyMessage = document.createElement("p");
+    emptyMessage.className = "folder-empty";
+    emptyMessage.textContent = "No audio files found in this folder.";
+    audioFolderFiles.append(emptyMessage);
+    return;
+  }
+  for (const { entry } of soundFiles) {
+    const button = document.createElement("button");
+    const kind = document.createElement("span");
+    const name = document.createElement("span");
+    button.type = "button";
+    button.className = "folder-file";
+    kind.className = "folder-file-kind audio-kind";
+    kind.textContent = "AUDIO";
+    name.className = "folder-file-name";
+    name.textContent = entry.name;
+    button.append(kind, name);
+    button.addEventListener("click", async () => {
+      try {
+        const file = await entry.getFile();
+        loadAudioFile(file);
+        await playMusic();
+      } catch (error) {
+        alert(error.message || `Could not open ${entry.name}.`);
+      }
+    });
+    audioFolderFiles.append(button);
   }
 }
 
-musicSelect.addEventListener("change", () => {
-  pauseMusic();
-  clearGeneratedSound();
-  uploadedAudio.pause();
-  uploadedAudio.removeAttribute("src");
-  revokeUrl(audioUrl);
-  audioUrl = null;
-  customAudioName.classList.add("hidden");
-  if (musicSelect.value === "none") {
-    audioControls.classList.add("hidden");
-    musicTrack = "none";
+connectAudioFolderButton.addEventListener("click", async () => {
+  if (!window.showDirectoryPicker) {
+    alert("Folder access requires a recent version of Microsoft Edge or Google Chrome. You can still choose individual audio files.");
     return;
   }
-  showMusicControls(musicSelect.value, tracks[musicSelect.value].name);
+  try {
+    audioDirectory = await window.showDirectoryPicker({ mode: "read" });
+    audioFolderBrowser.classList.remove("hidden");
+    await loadAudioFolder();
+  } catch (error) {
+    if (error.name !== "AbortError") {
+      alert("Could not open that audio folder. Check your browser permissions and try again.");
+    }
+  }
+});
+
+document.querySelector("#refresh-audio-folder").addEventListener("click", () => {
+  loadAudioFolder().catch(() => {
+    alert("Could not refresh the audio folder. Reconnect it and try again.");
+  });
 });
 
 function loadAudioFile(file) {
-  if (!file.type.startsWith("audio/")) {
+  if (!file.type.startsWith("audio/") && !/\.(mp3|wav|ogg|m4a|aac|flac)$/i.test(file.name)) {
     throw new Error("Choose a supported audio file.");
   }
   pauseMusic();
-  clearGeneratedSound();
   revokeUrl(audioUrl);
   audioUrl = URL.createObjectURL(file);
   uploadedAudio.src = audioUrl;
-  musicSelect.value = "none";
+  uploadedAudio.muted = muted;
   musicTrack = "upload";
   customAudioName.textContent = file.name;
   customAudioName.classList.remove("hidden");
@@ -1331,12 +1090,15 @@ audioToggle.addEventListener("click", () => {
   });
 });
 
+fadeOutButton.addEventListener("click", () => {
+  fadeOutMusic(1500);
+});
+
 muteButton.addEventListener("click", () => {
   muted = !muted;
   muteButton.textContent = muted ? "♩" : "♫";
   muteButton.setAttribute("aria-label", muted ? "Unmute music" : "Mute music");
-  if (musicTrack === "upload") uploadedAudio.muted = muted;
-  else if (musicGain) musicGain.gain.setTargetAtTime(muted ? 0 : 0.65, audioContext.currentTime, 0.03);
+  uploadedAudio.muted = muted;
 });
 
 function updateMusicOnEnter() {
@@ -1388,37 +1150,56 @@ window.addEventListener("resize", () => {
 
 document.querySelector("#fullscreen-button").addEventListener("click", togglePresentation);
 
+const CLICKER_NEXT_KEYS = new Set(["PageDown", "ArrowRight", "ArrowDown"]);
+const CLICKER_PREV_KEYS = new Set(["PageUp", "ArrowLeft", "ArrowUp", "Backspace"]);
+
 document.addEventListener("keydown", (event) => {
-  if (event.target instanceof HTMLInputElement || event.target instanceof HTMLSelectElement) return;
+  const target = event.target;
+  const isTextEntry = target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement;
+  if (isTextEntry) return;
+
+  const isSelect = target instanceof HTMLSelectElement;
+  const isInteractive = target instanceof HTMLButtonElement || target instanceof HTMLAnchorElement || target instanceof HTMLLabelElement || isSelect;
+
+  if (event.key === "F5") {
+    event.preventDefault();
+    togglePresentation();
+    return;
+  }
+
+  if ((event.key === "." || event.key === "b" || event.key === "B") && !isSelect) {
+    event.preventDefault();
+    const active = document.body.classList.toggle("is-blackout");
+    sendToProjector({ type: "blackout", active });
+    return;
+  }
+
+  if (event.key === "Escape") {
+    document.body.classList.remove("is-presenting", "is-blackout");
+    sendToProjector({ type: "blackout", active: false });
+    return;
+  }
+
+  const isPageNav = event.key === "PageDown" || event.key === "PageUp";
+  if (isSelect && !isPageNav) return;
+
+  const isNext = CLICKER_NEXT_KEYS.has(event.key) || (!isInteractive && (event.key === " " || event.key === "Enter"));
+  const isPrev = CLICKER_PREV_KEYS.has(event.key);
+
   if (isVideoActive()) {
-    if (event.key === " ") {
+    if (isNext || isPrev || (!isInteractive && event.key === " ")) {
       event.preventDefault();
-      if (videoPlayer.paused) videoPlayer.play().catch(() => {});
-      else videoPlayer.pause();
-    } else if (event.key === "ArrowRight") {
-      event.preventDefault();
-      const duration = Number.isFinite(videoPlayer.duration) ? videoPlayer.duration : Infinity;
-      videoPlayer.currentTime = Math.min(duration, videoPlayer.currentTime + 10);
-      updateSlideControls();
-    } else if (event.key === "ArrowLeft") {
-      event.preventDefault();
-      videoPlayer.currentTime = Math.max(0, videoPlayer.currentTime - 10);
-      updateSlideControls();
-    } else if (event.key === "Escape") {
-      document.body.classList.remove("is-presenting");
+      toggleVideoPlayback();
     }
     return;
   }
-  if (event.key === "ArrowRight" || event.key === " ") {
-    if (slideCount) {
-      event.preventDefault();
-      nextPresentationStep();
-    }
-  } else if (event.key === "ArrowLeft" && slideCount) {
+
+  if (isNext && slideCount) {
+    event.preventDefault();
+    nextPresentationStep();
+  } else if (isPrev && slideCount) {
     event.preventDefault();
     previousPresentationStep();
-  } else if (event.key === "Escape") {
-    document.body.classList.remove("is-presenting");
   }
 });
 
@@ -1428,7 +1209,6 @@ window.addEventListener("beforeunload", () => {
   sendToProjector({ type: "presenter-closed" });
   projectorChannel?.close();
   remoteEventSource?.close();
-  if (audioContext) audioContext.close();
 });
 
 function syncRemoteState() {
@@ -1445,6 +1225,7 @@ function syncRemoteState() {
         slideIndex,
         animationStep,
         effectCount,
+        hiddenSlides: Array.from(hiddenSlides),
         videoPaused: videoPlayer.paused,
         videoTime: Math.floor(videoPlayer.currentTime || 0),
         videoDuration: Math.floor(videoPlayer.duration || 0),
@@ -1490,6 +1271,14 @@ function handleRemoteCommand({ action, payload }) {
       videoPlayer.currentTime = Math.min(duration, videoPlayer.currentTime + 10);
     }
     updateSlideControls();
+    return;
+  }
+  if (action === "slide-jump" && Number.isInteger(payload?.index)) {
+    if (!hiddenSlides.has(payload.index)) jumpToSlide(payload.index);
+    return;
+  }
+  if (action === "slide-toggle-hide" && Number.isInteger(payload?.index)) {
+    toggleSlideHidden(payload.index);
     return;
   }
   if (action === "next") nextPresentationStep();
@@ -1709,128 +1498,7 @@ function moveQueueItem(index, delta) {
   else if (activeQueueIndex === target) activeQueueIndex = index;
   renderMediaQueue();
 
-function clearSlideStrip() {
-  slideThumbObserver?.disconnect();
-  slideThumbObserver = null;
-  slideStripDock.classList.add("hidden");
-  slideStrip.replaceChildren();
-  slideStripCount.textContent = "0 slides";
-}
 
-function renderSlideThumbnail(previewer, frame, index) {
-  if (!previewer?.htmlRender || !previewer.pptx?.slides?.[index]) return;
-  const render = previewer.htmlRender;
-  const prevWrapper = render.wrapper;
-  const prevScale = render.scale;
-  const prevPort = render.renderPort;
-  const prevViewPort = render.options.viewPort;
-  const thumbW = frame.clientWidth || 130;
-  const thumbH = frame.clientHeight || 73;
-  const thumbScale = Math.min(thumbW / previewer.pptx.width, thumbH / previewer.pptx.height);
-  try {
-    frame.replaceChildren();
-    render.wrapper = frame;
-    render.scale = thumbScale;
-    render.renderPort = {
-      width: previewer.pptx.width * thumbScale,
-      height: previewer.pptx.height * thumbScale,
-      left: 0,
-      top: 0
-    };
-    render.options.viewPort = { width: thumbW, height: thumbH };
-    render.renderSlide(index);
-    const rendered = frame.firstElementChild;
-    if (rendered) {
-      rendered.style.position = "relative";
-      rendered.style.top = `${Math.max(0, Math.round((thumbH - previewer.pptx.height * thumbScale) / 2))}px`;
-    }
-  } finally {
-    render.wrapper = prevWrapper;
-    render.scale = prevScale;
-    render.renderPort = prevPort;
-    render.options.viewPort = prevViewPort;
-  }
-}
-
-function updateActiveSlideThumb() {
-  const cards = slideStrip.querySelectorAll(".slide-thumb-card");
-  cards.forEach((card, index) => {
-    const active = index === slideIndex;
-    card.classList.toggle("is-active", active);
-    if (active) {
-      card.scrollIntoView({ behavior: "smooth", block: "nearest", inline: "center" });
-    }
-  });
-}
-
-function buildSlideStrip(previewer) {
-  clearSlideStrip();
-  if (!previewer || !slideCount) return;
-  slideStripDock.classList.remove("hidden");
-  slideStripCount.textContent = `${slideCount} slide${slideCount === 1 ? "" : "s"}`;
-
-  const ratio = previewer.pptx.width / previewer.pptx.height;
-  const thumbH = Math.max(58, Math.min(96, Math.round(130 / (ratio || 16 / 9))));
-
-  const fragment = document.createDocumentFragment();
-  for (let i = 0; i < slideCount; i += 1) {
-    const card = document.createElement("button");
-    card.type = "button";
-    card.className = `slide-thumb-card${i === slideIndex ? " is-active" : ""}`;
-    card.dataset.slideIndex = String(i);
-    card.setAttribute("aria-label", `Go to slide ${i + 1}`);
-
-    const frame = document.createElement("div");
-    frame.className = "slide-thumb-frame";
-    frame.style.height = `${thumbH}px`;
-
-    const label = document.createElement("span");
-    label.className = "slide-thumb-num";
-    label.textContent = `Slide ${String(i + 1).padStart(2, "0")}`;
-
-    card.append(frame, label);
-    card.addEventListener("click", () => {
-      if (i !== slideIndex) {
-        moveSlide(i - slideIndex);
-      }
-    });
-    fragment.append(card);
-  }
-  slideStrip.append(fragment);
-
-  slideThumbObserver = new IntersectionObserver((entries) => {
-    for (const entry of entries) {
-      if (!entry.isIntersecting) continue;
-      const card = entry.target;
-      slideThumbObserver?.unobserve(card);
-      const idx = Number(card.dataset.slideIndex);
-      const frame = card.querySelector(".slide-thumb-frame");
-      if (frame && Number.isInteger(idx) && pptxPreviewer === previewer) {
-        renderSlideThumbnail(previewer, frame, idx);
-      }
-    }
-  }, { root: slideStrip, rootMargin: "140px" });
-
-  slideStrip.querySelectorAll(".slide-thumb-card").forEach((card) => {
-    slideThumbObserver.observe(card);
-  });
-}
-
-slideStripCollapseButton.addEventListener("click", () => {
-  const collapsed = slideStripDock.classList.toggle("is-collapsed");
-  slideStripCollapseButton.textContent = collapsed ? "▴" : "▾";
-  slideStripCollapseButton.setAttribute("aria-expanded", String(!collapsed));
-});
-
-if (typeof requestIdleCallback === "function") {
-  requestIdleCallback(() => {
-    pptxModulePromise ??= import("pptx-preview");
-  }, { timeout: 2500 });
-} else {
-  setTimeout(() => {
-    pptxModulePromise ??= import("pptx-preview");
-  }, 1500);
-}
 }
 
 function removeQueueItem(index) {
@@ -1844,128 +1512,7 @@ function removeQueueItem(index) {
   }
   renderMediaQueue();
 
-function clearSlideStrip() {
-  slideThumbObserver?.disconnect();
-  slideThumbObserver = null;
-  slideStripDock.classList.add("hidden");
-  slideStrip.replaceChildren();
-  slideStripCount.textContent = "0 slides";
-}
 
-function renderSlideThumbnail(previewer, frame, index) {
-  if (!previewer?.htmlRender || !previewer.pptx?.slides?.[index]) return;
-  const render = previewer.htmlRender;
-  const prevWrapper = render.wrapper;
-  const prevScale = render.scale;
-  const prevPort = render.renderPort;
-  const prevViewPort = render.options.viewPort;
-  const thumbW = frame.clientWidth || 130;
-  const thumbH = frame.clientHeight || 73;
-  const thumbScale = Math.min(thumbW / previewer.pptx.width, thumbH / previewer.pptx.height);
-  try {
-    frame.replaceChildren();
-    render.wrapper = frame;
-    render.scale = thumbScale;
-    render.renderPort = {
-      width: previewer.pptx.width * thumbScale,
-      height: previewer.pptx.height * thumbScale,
-      left: 0,
-      top: 0
-    };
-    render.options.viewPort = { width: thumbW, height: thumbH };
-    render.renderSlide(index);
-    const rendered = frame.firstElementChild;
-    if (rendered) {
-      rendered.style.position = "relative";
-      rendered.style.top = `${Math.max(0, Math.round((thumbH - previewer.pptx.height * thumbScale) / 2))}px`;
-    }
-  } finally {
-    render.wrapper = prevWrapper;
-    render.scale = prevScale;
-    render.renderPort = prevPort;
-    render.options.viewPort = prevViewPort;
-  }
-}
-
-function updateActiveSlideThumb() {
-  const cards = slideStrip.querySelectorAll(".slide-thumb-card");
-  cards.forEach((card, index) => {
-    const active = index === slideIndex;
-    card.classList.toggle("is-active", active);
-    if (active) {
-      card.scrollIntoView({ behavior: "smooth", block: "nearest", inline: "center" });
-    }
-  });
-}
-
-function buildSlideStrip(previewer) {
-  clearSlideStrip();
-  if (!previewer || !slideCount) return;
-  slideStripDock.classList.remove("hidden");
-  slideStripCount.textContent = `${slideCount} slide${slideCount === 1 ? "" : "s"}`;
-
-  const ratio = previewer.pptx.width / previewer.pptx.height;
-  const thumbH = Math.max(58, Math.min(96, Math.round(130 / (ratio || 16 / 9))));
-
-  const fragment = document.createDocumentFragment();
-  for (let i = 0; i < slideCount; i += 1) {
-    const card = document.createElement("button");
-    card.type = "button";
-    card.className = `slide-thumb-card${i === slideIndex ? " is-active" : ""}`;
-    card.dataset.slideIndex = String(i);
-    card.setAttribute("aria-label", `Go to slide ${i + 1}`);
-
-    const frame = document.createElement("div");
-    frame.className = "slide-thumb-frame";
-    frame.style.height = `${thumbH}px`;
-
-    const label = document.createElement("span");
-    label.className = "slide-thumb-num";
-    label.textContent = `Slide ${String(i + 1).padStart(2, "0")}`;
-
-    card.append(frame, label);
-    card.addEventListener("click", () => {
-      if (i !== slideIndex) {
-        moveSlide(i - slideIndex);
-      }
-    });
-    fragment.append(card);
-  }
-  slideStrip.append(fragment);
-
-  slideThumbObserver = new IntersectionObserver((entries) => {
-    for (const entry of entries) {
-      if (!entry.isIntersecting) continue;
-      const card = entry.target;
-      slideThumbObserver?.unobserve(card);
-      const idx = Number(card.dataset.slideIndex);
-      const frame = card.querySelector(".slide-thumb-frame");
-      if (frame && Number.isInteger(idx) && pptxPreviewer === previewer) {
-        renderSlideThumbnail(previewer, frame, idx);
-      }
-    }
-  }, { root: slideStrip, rootMargin: "140px" });
-
-  slideStrip.querySelectorAll(".slide-thumb-card").forEach((card) => {
-    slideThumbObserver.observe(card);
-  });
-}
-
-slideStripCollapseButton.addEventListener("click", () => {
-  const collapsed = slideStripDock.classList.toggle("is-collapsed");
-  slideStripCollapseButton.textContent = collapsed ? "▴" : "▾";
-  slideStripCollapseButton.setAttribute("aria-expanded", String(!collapsed));
-});
-
-if (typeof requestIdleCallback === "function") {
-  requestIdleCallback(() => {
-    pptxModulePromise ??= import("pptx-preview");
-  }, { timeout: 2500 });
-} else {
-  setTimeout(() => {
-    pptxModulePromise ??= import("pptx-preview");
-  }, 1500);
-}
 }
 
 queueFilesInput.addEventListener("change", async () => {
@@ -1993,128 +1540,7 @@ queueFilesInput.addEventListener("change", async () => {
   }
   renderMediaQueue();
 
-function clearSlideStrip() {
-  slideThumbObserver?.disconnect();
-  slideThumbObserver = null;
-  slideStripDock.classList.add("hidden");
-  slideStrip.replaceChildren();
-  slideStripCount.textContent = "0 slides";
-}
 
-function renderSlideThumbnail(previewer, frame, index) {
-  if (!previewer?.htmlRender || !previewer.pptx?.slides?.[index]) return;
-  const render = previewer.htmlRender;
-  const prevWrapper = render.wrapper;
-  const prevScale = render.scale;
-  const prevPort = render.renderPort;
-  const prevViewPort = render.options.viewPort;
-  const thumbW = frame.clientWidth || 130;
-  const thumbH = frame.clientHeight || 73;
-  const thumbScale = Math.min(thumbW / previewer.pptx.width, thumbH / previewer.pptx.height);
-  try {
-    frame.replaceChildren();
-    render.wrapper = frame;
-    render.scale = thumbScale;
-    render.renderPort = {
-      width: previewer.pptx.width * thumbScale,
-      height: previewer.pptx.height * thumbScale,
-      left: 0,
-      top: 0
-    };
-    render.options.viewPort = { width: thumbW, height: thumbH };
-    render.renderSlide(index);
-    const rendered = frame.firstElementChild;
-    if (rendered) {
-      rendered.style.position = "relative";
-      rendered.style.top = `${Math.max(0, Math.round((thumbH - previewer.pptx.height * thumbScale) / 2))}px`;
-    }
-  } finally {
-    render.wrapper = prevWrapper;
-    render.scale = prevScale;
-    render.renderPort = prevPort;
-    render.options.viewPort = prevViewPort;
-  }
-}
-
-function updateActiveSlideThumb() {
-  const cards = slideStrip.querySelectorAll(".slide-thumb-card");
-  cards.forEach((card, index) => {
-    const active = index === slideIndex;
-    card.classList.toggle("is-active", active);
-    if (active) {
-      card.scrollIntoView({ behavior: "smooth", block: "nearest", inline: "center" });
-    }
-  });
-}
-
-function buildSlideStrip(previewer) {
-  clearSlideStrip();
-  if (!previewer || !slideCount) return;
-  slideStripDock.classList.remove("hidden");
-  slideStripCount.textContent = `${slideCount} slide${slideCount === 1 ? "" : "s"}`;
-
-  const ratio = previewer.pptx.width / previewer.pptx.height;
-  const thumbH = Math.max(58, Math.min(96, Math.round(130 / (ratio || 16 / 9))));
-
-  const fragment = document.createDocumentFragment();
-  for (let i = 0; i < slideCount; i += 1) {
-    const card = document.createElement("button");
-    card.type = "button";
-    card.className = `slide-thumb-card${i === slideIndex ? " is-active" : ""}`;
-    card.dataset.slideIndex = String(i);
-    card.setAttribute("aria-label", `Go to slide ${i + 1}`);
-
-    const frame = document.createElement("div");
-    frame.className = "slide-thumb-frame";
-    frame.style.height = `${thumbH}px`;
-
-    const label = document.createElement("span");
-    label.className = "slide-thumb-num";
-    label.textContent = `Slide ${String(i + 1).padStart(2, "0")}`;
-
-    card.append(frame, label);
-    card.addEventListener("click", () => {
-      if (i !== slideIndex) {
-        moveSlide(i - slideIndex);
-      }
-    });
-    fragment.append(card);
-  }
-  slideStrip.append(fragment);
-
-  slideThumbObserver = new IntersectionObserver((entries) => {
-    for (const entry of entries) {
-      if (!entry.isIntersecting) continue;
-      const card = entry.target;
-      slideThumbObserver?.unobserve(card);
-      const idx = Number(card.dataset.slideIndex);
-      const frame = card.querySelector(".slide-thumb-frame");
-      if (frame && Number.isInteger(idx) && pptxPreviewer === previewer) {
-        renderSlideThumbnail(previewer, frame, idx);
-      }
-    }
-  }, { root: slideStrip, rootMargin: "140px" });
-
-  slideStrip.querySelectorAll(".slide-thumb-card").forEach((card) => {
-    slideThumbObserver.observe(card);
-  });
-}
-
-slideStripCollapseButton.addEventListener("click", () => {
-  const collapsed = slideStripDock.classList.toggle("is-collapsed");
-  slideStripCollapseButton.textContent = collapsed ? "▴" : "▾";
-  slideStripCollapseButton.setAttribute("aria-expanded", String(!collapsed));
-});
-
-if (typeof requestIdleCallback === "function") {
-  requestIdleCallback(() => {
-    pptxModulePromise ??= import("pptx-preview");
-  }, { timeout: 2500 });
-} else {
-  setTimeout(() => {
-    pptxModulePromise ??= import("pptx-preview");
-  }, 1500);
-}
   if (!currentContentFile) {
     await playQueueItem(firstNewIndex);
   }
@@ -2132,6 +1558,13 @@ queueCollapseButton.addEventListener("click", () => {
   const collapsed = queueDock.classList.toggle("is-collapsed");
   queueCollapseButton.textContent = collapsed ? "▴" : "▾";
   queueCollapseButton.setAttribute("aria-expanded", String(!collapsed));
+  if (pptxPreviewer) {
+    requestAnimationFrame(() => {
+      fitPreviewerToViewport(pptxPreviewer, pptxViewport);
+      restoreSlideAnimationProgress(pptxContainer, slideIndex, slideAnimations[slideIndex] ?? [], animationStep);
+      fitCurrentSlide();
+    });
+  }
 });
 
 videoPlayer.addEventListener("ended", () => {
@@ -2141,6 +1574,8 @@ videoPlayer.addEventListener("ended", () => {
 });
 
 renderMediaQueue();
+
+
 
 function clearSlideStrip() {
   slideThumbObserver?.disconnect();
@@ -2196,6 +1631,28 @@ function updateActiveSlideThumb() {
   });
 }
 
+function toggleSlideHidden(index) {
+  if (index < 0 || index >= slideCount) return;
+  const willHide = !hiddenSlides.has(index);
+  if (willHide) {
+    hiddenSlides.add(index);
+  } else {
+    hiddenSlides.delete(index);
+  }
+  const card = slideStrip.querySelector(`.slide-thumb-card[data-slide-index="${index}"]`);
+  if (card) {
+    card.classList.toggle("is-hidden-slide", willHide);
+    card.querySelector(".slide-thumb-hidden-tag")?.classList.toggle("hidden", !willHide);
+  }
+  if (willHide && index === slideIndex) {
+    const nextVisible = findNextVisibleSlide(index, 1);
+    const prevVisible = findNextVisibleSlide(index, -1);
+    const target = nextVisible !== -1 ? nextVisible : prevVisible;
+    if (target !== -1) jumpToSlide(target);
+  }
+  updateSlideControls();
+}
+
 function buildSlideStrip(previewer) {
   clearSlideStrip();
   if (!previewer || !slideCount) return;
@@ -2203,14 +1660,17 @@ function buildSlideStrip(previewer) {
   slideStripCount.textContent = `${slideCount} slide${slideCount === 1 ? "" : "s"}`;
 
   const ratio = previewer.pptx.width / previewer.pptx.height;
-  const thumbH = Math.max(58, Math.min(96, Math.round(130 / (ratio || 16 / 9))));
+  const thumbW = 148;
+  const thumbH = Math.max(66, Math.min(110, Math.round(thumbW / (ratio || 16 / 9))));
 
   const fragment = document.createDocumentFragment();
   for (let i = 0; i < slideCount; i += 1) {
+    const isHidden = hiddenSlides.has(i);
     const card = document.createElement("button");
     card.type = "button";
-    card.className = `slide-thumb-card${i === slideIndex ? " is-active" : ""}`;
+    card.className = `slide-thumb-card${i === slideIndex ? " is-active" : ""}${isHidden ? " is-hidden-slide" : ""}`;
     card.dataset.slideIndex = String(i);
+    card.title = "Click to jump · Double-click to hide/show";
     card.setAttribute("aria-label", `Go to slide ${i + 1}`);
 
     const frame = document.createElement("div");
@@ -2219,13 +1679,22 @@ function buildSlideStrip(previewer) {
 
     const label = document.createElement("span");
     label.className = "slide-thumb-num";
-    label.textContent = `Slide ${String(i + 1).padStart(2, "0")}`;
+    const numText = document.createElement("span");
+    numText.textContent = `Slide ${String(i + 1).padStart(2, "0")}`;
+    const hiddenTag = document.createElement("span");
+    hiddenTag.className = `slide-thumb-hidden-tag${isHidden ? "" : " hidden"}`;
+    hiddenTag.textContent = "HIDDEN";
+    label.append(numText, hiddenTag);
 
     card.append(frame, label);
     card.addEventListener("click", () => {
-      if (i !== slideIndex) {
-        moveSlide(i - slideIndex);
+      if (!hiddenSlides.has(i) && i !== slideIndex) {
+        jumpToSlide(i);
       }
+    });
+    card.addEventListener("dblclick", (event) => {
+      event.preventDefault();
+      toggleSlideHidden(i);
     });
     fragment.append(card);
   }
@@ -2251,9 +1720,31 @@ function buildSlideStrip(previewer) {
 
 slideStripCollapseButton.addEventListener("click", () => {
   const collapsed = slideStripDock.classList.toggle("is-collapsed");
-  slideStripCollapseButton.textContent = collapsed ? "▴" : "▾";
+  slideStripCollapseButton.textContent = collapsed ? "▸" : "◂";
   slideStripCollapseButton.setAttribute("aria-expanded", String(!collapsed));
+  if (pptxPreviewer) {
+    requestAnimationFrame(() => {
+      fitPreviewerToViewport(pptxPreviewer, pptxViewport);
+      restoreSlideAnimationProgress(pptxContainer, slideIndex, slideAnimations[slideIndex] ?? [], animationStep);
+      fitCurrentSlide();
+    });
+  }
 });
+
+if (typeof ResizeObserver === "function") {
+  let resizeRaf = 0;
+  const viewportResizeObserver = new ResizeObserver(() => {
+    if (!pptxPreviewer) return;
+    cancelAnimationFrame(resizeRaf);
+    resizeRaf = requestAnimationFrame(() => {
+      if (!pptxPreviewer) return;
+      fitPreviewerToViewport(pptxPreviewer, pptxViewport);
+      restoreSlideAnimationProgress(pptxContainer, slideIndex, slideAnimations[slideIndex] ?? [], animationStep);
+      fitCurrentSlide();
+    });
+  });
+  viewportResizeObserver.observe(pptxViewport);
+}
 
 if (typeof requestIdleCallback === "function") {
   requestIdleCallback(() => {

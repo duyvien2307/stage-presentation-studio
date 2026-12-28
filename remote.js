@@ -26,6 +26,9 @@ const videoIconEl = document.querySelector("#remote-video-icon");
 const videoLabelEl = document.querySelector("#remote-video-label");
 const prevLabelEl = document.querySelector("#remote-prev-label");
 const nextLabelEl = document.querySelector("#remote-next-label");
+const remoteSlidesSection = document.querySelector("#remote-slides");
+const remoteSlidesCountEl = document.querySelector("#remote-slides-count");
+const remoteSlidesStripEl = document.querySelector("#remote-slides-strip");
 
 function setConnectionStatus(status, text) {
   connectionPill.classList.remove("is-connected", "is-error");
@@ -83,7 +86,59 @@ function renderState(state) {
   musicButton.classList.toggle("is-active", Boolean(state.musicPlaying));
   musicLabel.textContent = state.musicPlaying ? "Music: On" : "Music: Off";
 
+  renderSlidesStrip(state.slideCount ?? 0, state.slideIndex ?? 0, state.hiddenSlides ?? [], isVideo);
   renderQueue(state.queue ?? [], state.activeQueueIndex ?? -1);
+}
+
+function renderSlidesStrip(slideCount, activeSlideIndex, hiddenList, isVideo) {
+  const showSlides = !isVideo && slideCount > 0;
+  remoteSlidesSection.classList.toggle("hidden", !showSlides);
+  if (!showSlides) {
+    remoteSlidesStripEl.replaceChildren();
+    remoteSlidesCountEl.textContent = "0";
+    return;
+  }
+
+  const hiddenSet = new Set(hiddenList);
+  remoteSlidesCountEl.textContent = String(slideCount);
+  remoteSlidesStripEl.replaceChildren();
+
+  let lastTapIndex = -1;
+  let lastTapTime = 0;
+
+  for (let i = 0; i < slideCount; i += 1) {
+    const isHidden = hiddenSet.has(i);
+    const isActive = i === activeSlideIndex;
+    const tile = document.createElement("button");
+    tile.type = "button";
+    tile.className = `remote-slide-tile${isActive ? " is-active" : ""}${isHidden ? " is-hidden-slide" : ""}`;
+
+    const num = document.createElement("strong");
+    num.textContent = String(i + 1).padStart(2, "0");
+    const status = document.createElement("span");
+    status.textContent = isHidden ? "HIDDEN" : isActive ? "ACTIVE" : "SLIDE";
+    tile.append(num, status);
+
+    tile.addEventListener("click", () => {
+      const now = Date.now();
+      if (lastTapIndex === i && now - lastTapTime < 350) {
+        lastTapIndex = -1;
+        lastTapTime = 0;
+        sendCommand("slide-toggle-hide", { index: i });
+        return;
+      }
+      lastTapIndex = i;
+      lastTapTime = now;
+      if (!isHidden && !isActive) {
+        sendCommand("slide-jump", { index: i });
+      }
+    });
+
+    remoteSlidesStripEl.append(tile);
+    if (isActive) {
+      tile.scrollIntoView({ behavior: "smooth", block: "nearest", inline: "center" });
+    }
+  }
 }
 
 function renderQueue(queue, activeIndex) {

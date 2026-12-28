@@ -4,6 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
   <meta name="theme-color" content="#11111a">
+  <link rel="icon" href="/brand-logo.jpg">
   <title>Stage — Phone Remote</title>
   <link rel="stylesheet" href="/remote.css">
 </head>
@@ -11,7 +12,7 @@
   <main class="remote-shell">
     <header class="remote-header">
       <div class="remote-brand">
-        <span class="brand-mark" aria-hidden="true">S</span>
+        <span class="brand-mark"><img class="brand-logo" src="/brand-logo.jpg" alt="Brand logo"></span>
         <span>stage<span class="brand-dot">.</span></span>
       </div>
       <span class="connection-pill" id="connection-pill">
@@ -64,6 +65,16 @@
         <span aria-hidden="true">♫</span>
         <span id="remote-music-label">Music: Off</span>
       </button>
+    </section>
+
+    <section class="remote-slides hidden" id="remote-slides" aria-label="Slide preview">
+      <div class="remote-queue-head">
+        <div class="remote-queue-title">
+          <span class="eyebrow">SLIDES (TAP TO JUMP · DOUBLE-TAP TO HIDE)</span>
+          <span class="remote-queue-count" id="remote-slides-count">0</span>
+        </div>
+      </div>
+      <div class="remote-slides-strip" id="remote-slides-strip"></div>
     </section>
 
     <section class="remote-queue" aria-label="Media sequence">

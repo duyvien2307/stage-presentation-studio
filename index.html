@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#11111a">
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' rx='12' fill='%23b89bff'/%3E%3Ctext x='50%25' y='68%25' text-anchor='middle' font-family='sans-serif' font-size='27' font-weight='700' fill='%2315111e'%3ES%3C/text%3E%3C/svg%3E">
+  <link rel="icon" href="/brand-logo.jpg">
   <link rel="stylesheet" href="/transitions.css">
   <link rel="stylesheet" href="/object-animations.css">
   <title>Stage — Presentation studio</title>
@@ -14,14 +14,25 @@
   <div class="app-shell">
     <header class="topbar">
       <a class="brand" href="#" aria-label="Stage home">
-        <span class="brand-mark" aria-hidden="true">S</span>
+        <span class="brand-mark"><img class="brand-logo" src="/brand-logo.jpg" alt="Brand logo"></span>
         <span>stage<span class="brand-dot">.</span></span>
       </a>
       <div class="topbar-center"><span class="live-dot"></span> Presentation studio</div>
-      <button class="avatar" type="button" title="Your workspace">JD</button>
+      <button class="avatar" type="button" title="Your workspace"><img class="avatar-img" src="/brand-logo.jpg" alt="Workspace avatar"></button>
     </header>
 
     <main class="workspace">
+      <section class="slide-strip-dock hidden" id="slide-strip-dock" aria-label="Slide navigator">
+        <div class="queue-dock-header">
+          <div class="queue-dock-title">
+            <span class="queue-dot" aria-hidden="true"></span>
+            <strong>Slides</strong>
+            <span class="queue-count" id="slide-strip-count">0</span>
+          </div>
+          <button class="queue-collapse-btn" id="slide-strip-collapse" type="button" aria-label="Toggle slides column" aria-expanded="true">◂</button>
+        </div>
+        <div class="slide-strip" id="slide-strip"></div>
+      </section>
       <section class="stage-column" aria-label="Presentation preview">
         <div class="stage-heading">
           <div>
@@ -80,19 +91,6 @@
             </div>
           </div>
         </div>
-        <section class="slide-strip-dock hidden" id="slide-strip-dock" aria-label="Slide navigator">
-          <div class="queue-dock-header">
-            <div class="queue-dock-title">
-              <span class="queue-dot" aria-hidden="true"></span>
-              <strong>Slides</strong>
-              <span class="queue-count" id="slide-strip-count">0 slides</span>
-            </div>
-            <div class="queue-dock-actions">
-              <button class="queue-collapse-btn" id="slide-strip-collapse" type="button" aria-label="Toggle slides strip" aria-expanded="true">▾</button>
-            </div>
-          </div>
-          <div class="slide-strip" id="slide-strip"></div>
-        </section>
         <section class="queue-dock" id="queue-dock" aria-label="Media queue">
           <div class="queue-dock-header">
             <div class="queue-dock-title">
@@ -163,25 +161,29 @@
         <section class="panel-section music-section">
           <div class="section-title">
             <div><span class="section-number">02</span><h3>Set the mood</h3></div>
-            <span class="optional-tag">OPTIONAL</span>
+            <span class="optional-tag">AUDIO</span>
           </div>
-          <p class="section-description">Add a soundtrack to your presentation.</p>
-          <label class="field-label" for="music-select">BACKGROUND MUSIC</label>
-          <div class="select-wrap">
-            <select id="music-select">
-              <option value="none">No music</option>
-              <option value="ambient">Quiet atmosphere · ambient</option>
-              <option value="pulse">Slow motion · mellow pulse</option>
-            </select>
-            <span class="select-chevron" aria-hidden="true">⌄</span>
+          <p class="section-description">Add background audio from a file or folder.</p>
+          <button class="folder-connect" id="connect-audio-folder" type="button">
+            <span class="folder-connect-icon" aria-hidden="true">♫</span>
+            <span class="folder-connect-copy"><strong>Connect audio folder</strong><small>Browse sound files where they’re stored</small></span>
+            <span class="upload-arrow" aria-hidden="true">→</span>
+          </button>
+          <div class="folder-browser hidden" id="audio-folder-browser">
+            <div class="folder-browser-heading">
+              <span id="audio-folder-name">Audio folder</span>
+              <button id="refresh-audio-folder" type="button">Refresh</button>
+            </div>
+            <div class="folder-files" id="audio-folder-files"></div>
           </div>
           <div class="audio-controls hidden" id="audio-controls">
             <button class="audio-toggle" id="audio-toggle" type="button" aria-label="Play music">▶</button>
             <div class="audio-track">
-              <span id="audio-track-title">Ambient</span>
+              <span id="audio-track-title">Audio</span>
               <div class="audio-progress"><span id="audio-progress"></span></div>
             </div>
             <span class="audio-time" id="audio-time">00:00</span>
+            <button class="audio-fade" id="fade-out-button" type="button" title="Fade out music (1.5s)">Fade</button>
             <button class="audio-volume" id="mute-button" type="button" aria-label="Mute music">♫</button>
           </div>
           <label class="custom-audio" for="music-file">

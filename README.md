@@ -1,6 +1,6 @@
 # Stage Presentation Studio
 
-A local-first presentation workspace for previewing PowerPoint decks and MP4 videos, adding background audio, and presenting in full screen.
+A local-first, single-screen presentation studio for PowerPoint decks (`.pptx`), MP4 videos (`.mp4`), and local background audio—with dual-screen projector sync, wireless presenter clicker support, and QR-code phone remote control.
 
 ## Run locally
 
@@ -9,8 +9,26 @@ npm install
 npm run dev
 ```
 
-Open the local URL printed by Vite. Use **Connect a folder** to browse PPTX, MP4, and audio files directly from a folder without uploading them. Your browser asks you to grant read access; the app lists files directly inside the selected folder. Choose **Refresh** to see files added after connecting, or reconnect after reloading the app. Folder access is available in recent Microsoft Edge and Google Chrome versions.
+Open the local URL printed by Vite (the dev server binds to `--host 0.0.0.0` on port `5173` by default so devices on the same Wi-Fi/LAN can connect).
 
-For a two-screen presentation, choose **Projector view**. Move the new window onto the projector display and choose **Enter full screen** there. Keep the presenter window open to control slides and video; changes sync to the projector window locally in your browser. Common PPTX slide transitions—including fades, wipes, pushes, splits, and zooms—play in both views. Supported object entrance and exit effects (fade, fly, wipe, zoom, spin, and appear) play one step at a time when advancing; autoplay also steps through them. Complex motion paths, emphasis effects, and precise PowerPoint click-group timing are not reproduced. Unsupported slide transition styles fall back to a fade.
+For a production build and preview:
 
-The app only reads a file when you open it. PowerPoint rendering is provided by `pptx-preview`. The built-in soundtrack options are generated in the browser; choose an audio file from the connected folder or use **Add your own audio** for a separate file.
+```sh
+npm run build
+npm run preview
+```
+
+## Features
+
+- **PowerPoint slides & effects:** Renders `.pptx` decks locally with `pptx-preview`, supporting common slide transitions (`fade`, `push`, `wipe`, `split`, `zoom`, `wheel`, etc.) and object entrance/exit animations (`fade`, `fly`, `wipe`, `zoom`, `spin`, `appear`). Large decks use an LRU cache and background preloading for fast switching.
+- **Slides column & hide/skip:** Browse slide thumbnails in the left **Slides** column. Click once to jump to a slide, or double-click to hide/unhide it (`HIDDEN` slides are skipped during navigation).
+- **Media sequence (`Slide → Video → Slide`):** Queue multiple `.pptx` and `.mp4` files in the bottom **Media sequence** dock (or load them automatically via **Connect a folder**), reorder items, and switch between slides and videos seamlessly.
+- **Screen aspect modes:** Choose `Auto`, `16:9 Widescreen`, `4:3 Standard`, or `4:3 Squeeze (Horizontal)` to match your projector or LED screen.
+- **Projector view:** Open a dedicated second-screen window synced via `BroadcastChannel`. Fullscreen mode hides all control bars for a clean projection.
+- **Phone remote via QR code:** Click **Phone remote** to display a LAN QR code (`remote.html` over SSE/HTTP). Control slides, effects, video playback, music, and **Media sequence** from your phone; rotate your phone to **landscape** to jump to or double-tap hide slides.
+- **Wireless presenter clicker support:** Supports `PageDown`/`PageUp`, arrow keys, `Enter`/`Space`/`Backspace`, `F5`/`Esc` (fullscreen), and `.`/`B` (blackout screen)—even when the Projector window has focus. During `.mp4` playback, clicker buttons toggle Play/Pause.
+- **Local audio & smooth fade:** Connect an audio folder (**Connect audio folder**) or pick a local audio file (**Add your own audio**), with a **Fade** button (1.5s fade-out) and automatic fade-out when an `.mp4` video starts playing.
+
+## Privacy
+
+All slides, videos, and audio files stay on your device and are read locally in the browser without uploading to external servers. Folder access (`showDirectoryPicker`) requires a recent version of Google Chrome or Microsoft Edge.
