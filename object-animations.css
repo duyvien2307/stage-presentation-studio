@@ -1,0 +1,19 @@
+.pptx-object-animating { animation-duration: var(--object-animation-duration, 500ms); animation-timing-function: ease-out; animation-fill-mode: both; }
+.pptx-object-animating[data-object-effect="fade"] { animation-name: pptx-object-fade; }
+.pptx-object-animating[data-object-effect="fly"] { animation-name: pptx-object-fly; }
+.pptx-object-animating[data-object-effect="zoom"] { animation-name: pptx-object-zoom; }
+.pptx-object-animating[data-object-effect="spin"] { animation-name: pptx-object-spin; }
+.pptx-object-animating[data-object-effect="wipe"] { animation-name: pptx-object-wipe; }
+.pptx-object-animating[data-object-effect="appear"] { animation-name: none; }
+.pptx-object-animating[data-object-phase="out"]:not([data-object-effect="appear"]) { animation-direction: reverse; }
+
+@keyframes pptx-object-fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes pptx-object-fly { from { transform: translate(var(--object-x), var(--object-y)); } to { transform: translate(0, 0); } }
+@keyframes pptx-object-zoom { from { opacity: 0; transform: scale(.15); } to { opacity: 1; transform: scale(1); } }
+@keyframes pptx-object-spin { from { opacity: 0; transform: rotate(-180deg) scale(.4); } to { opacity: 1; transform: rotate(0) scale(1); } }
+@keyframes pptx-object-wipe { from { clip-path: inset(var(--object-wipe-top) var(--object-wipe-right) var(--object-wipe-bottom) var(--object-wipe-left)); } to { clip-path: inset(0); } }
+
+.pptx-object-animating[data-object-direction="left"] { --object-x: -100%; --object-y: 0; --object-wipe-top: 0; --object-wipe-right: 100%; --object-wipe-bottom: 0; --object-wipe-left: 0; }
+.pptx-object-animating[data-object-direction="right"] { --object-x: 100%; --object-y: 0; --object-wipe-top: 0; --object-wipe-right: 0; --object-wipe-bottom: 0; --object-wipe-left: 100%; }
+.pptx-object-animating[data-object-direction="up"] { --object-x: 0; --object-y: -100%; --object-wipe-top: 100%; --object-wipe-right: 0; --object-wipe-bottom: 0; --object-wipe-left: 0; }
+.pptx-object-animating[data-object-direction="down"] { --object-x: 0; --object-y: 100%; --object-wipe-top: 0; --object-wipe-right: 0; --object-wipe-bottom: 100%; --object-wipe-left: 0; }

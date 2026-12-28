@@ -1,0 +1,42 @@
+:root {
+  color-scheme: dark;
+  font-family: "DM Sans", "Segoe UI", sans-serif;
+  background: #08080c;
+  color: #f1f0f5;
+}
+
+* { box-sizing: border-box; }
+html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; }
+body { background: #08080c; }
+button { font: inherit; }
+.projector { width: 100%; height: 100%; display: grid; grid-template-rows: 1fr 43px; background: #08080c; }
+.projection-stage { width: min(100vw, 177.78vh); height: auto; aspect-ratio: 16 / 9; max-height: calc(100vh - 43px); justify-self: center; align-self: center; overflow: hidden; position: relative; background: #111118; }
+.projection-waiting { position: absolute; inset: 0; display: flex; justify-content: center; align-items: center; flex-direction: column; padding: 24px; text-align: center; background: radial-gradient(ellipse at 50% 43%, #46336930, transparent 44%), #111118; }
+.projection-mark { width: 38px; height: 38px; display: grid; place-items: center; border-radius: 12px; margin-bottom: 21px; color: #171320; background: linear-gradient(135deg, #d4c1ff, #9273eb); font: 700 22px "Segoe UI", sans-serif; }
+.projection-waiting h1 { margin: 0 0 8px; font-size: clamp(22px, 3vw, 38px); font-weight: 500; letter-spacing: -.8px; }
+.projection-waiting p { margin: 0; color: #9994a5; font-size: clamp(12px, 1.2vw, 15px); }
+.projection-pptx, #projection-pptx-container { width: 100%; height: 100%; overflow: hidden; }
+#projection-pptx-container .pptx-preview-wrapper { overflow: hidden !important; }
+#projection-pptx-container .pptx-preview-wrapper-next, #projection-pptx-container .pptx-preview-wrapper-pagination { display: none; }
+.projection-video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #000; }
+.projection-error { position: absolute; inset: 0; display: grid; place-content: center; padding: 30px; background: #111118; color: #e8b3bd; text-align: center; font-size: 15px; }
+.projection-bar { position: relative; z-index: 1; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 0 16px; border-top: 1px solid #25242e; background: #121218; }
+.projection-status { display: inline-flex; align-items: center; gap: 8px; color: #928e9b; font: 9px "Consolas", monospace; letter-spacing: .7px; }
+.status-dot { width: 6px; height: 6px; border-radius: 50%; background: #b89bff; box-shadow: 0 0 9px #a389ff80; }
+.projection-actions { display: flex; align-items: center; gap: 12px; }
+.projection-shortcut { color: #726e7b; font: 8px "Consolas", monospace; letter-spacing: .3px; }
+.projection-actions button { border: 1px solid #423b51; border-radius: 5px; padding: 6px 10px; background: #272331; color: #d3c5f3; font-size: 10px; cursor: pointer; }
+.projection-actions button:hover { border-color: #9d82df; background: #322a41; }
+.projection-notice { position: absolute; right: 12px; top: 12px; padding: 7px 10px; border: 1px solid #393743; border-radius: 5px; background: #17171fe6; color: #aaa5b3; font-size: 10px; opacity: 0; transition: opacity .2s; }
+.projection-notice.visible { opacity: 1; }
+.hidden { display: none !important; }
+:fullscreen .projector { grid-template-rows: 1fr; }
+:fullscreen .projection-stage { width: min(100vw, 177.78vh); max-height: 100vh; }
+:fullscreen .projection-bar { position: absolute; bottom: 0; left: 0; right: 0; height: 43px; opacity: 0; transition: opacity .2s; }
+:fullscreen .projector:hover .projection-bar, :fullscreen .projection-bar:focus-within { opacity: 1; }
+@media (max-width: 500px) {
+  .projection-bar { padding: 0 8px; }
+  .projection-status { font-size: 7px; }
+  .projection-actions { gap: 6px; }
+  .projection-shortcut { display: none; }
+}

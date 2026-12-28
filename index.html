@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#11111a">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' rx='12' fill='%23b89bff'/%3E%3Ctext x='50%25' y='68%25' text-anchor='middle' font-family='sans-serif' font-size='27' font-weight='700' fill='%2315111e'%3ES%3C/text%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/transitions.css">
+  <link rel="stylesheet" href="/object-animations.css">
+  <title>Stage — Presentation studio</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <a class="brand" href="#" aria-label="Stage home">
+        <span class="brand-mark" aria-hidden="true">S</span>
+        <span>stage<span class="brand-dot">.</span></span>
+      </a>
+      <div class="topbar-center"><span class="live-dot"></span> Presentation studio</div>
+      <button class="avatar" type="button" title="Your workspace">JD</button>
+    </header>
+
+    <main class="workspace">
+      <section class="stage-column" aria-label="Presentation preview">
+        <div class="stage-heading">
+          <div>
+            <p class="eyebrow">YOUR CANVAS</p>
+            <h1 id="presentation-title">Untitled presentation</h1>
+          </div>
+          <div class="stage-actions">
+            <button class="projector-button" id="projector-button" type="button">
+              <span aria-hidden="true">▣</span> Projector view
+            </button>
+            <button class="present-button" id="present-button" type="button">
+              <span aria-hidden="true">▶</span> Present
+            </button>
+          </div>
+        </div>
+        <p class="projector-hint hidden" id="projector-hint" role="status">Projector window opened. Move it to the second screen and choose <strong>Enter full screen</strong>.</p>
+
+        <div class="stage-frame" id="stage-frame">
+          <div class="stage-topline">
+            <span class="stage-status"><span class="live-dot"></span><span id="stage-label">READY TO CREATE</span></span>
+            <span class="stage-resolution">16:9</span>
+          </div>
+          <div class="media-stage" id="media-stage">
+            <div class="welcome-card" id="welcome-card">
+              <div class="welcome-orb orb-one"></div>
+              <div class="welcome-orb orb-two"></div>
+              <div class="welcome-content">
+                <span class="welcome-kicker">YOUR IDEAS, IN MOTION</span>
+                <h2>Make your<br><span>story move.</span></h2>
+                <p>Bring slides, video, and music together in one seamless presentation.</p>
+                <button class="welcome-upload" id="welcome-upload" type="button">＋ <span>Choose a file</span></button>
+              </div>
+              <div class="welcome-foot"><span>STAGE STUDIO</span><span>01 — ∞</span></div>
+            </div>
+            <div class="pptx-viewport hidden" id="pptx-viewport" aria-label="PowerPoint preview">
+              <div id="pptx-container"></div>
+            </div>
+            <video class="video-player hidden" id="video-player" controls playsinline></video>
+            <div class="loading-overlay hidden" id="loading-overlay">
+              <span class="spinner"></span><span id="loading-message">Preparing your presentation…</span>
+            </div>
+          </div>
+          <div class="stage-controls">
+            <div class="slide-controls">
+              <button class="icon-button" id="previous-slide" type="button" aria-label="Previous slide" disabled>←</button>
+              <span id="slide-counter">— / —</span>
+              <button class="icon-button" id="next-slide" type="button" aria-label="Next slide" disabled>→</button>
+            </div>
+            <div class="stage-tools">
+              <span class="keyboard-hint"><kbd>←</kbd><kbd>→</kbd> navigate · effects</span>
+              <button class="icon-button fullscreen-button" id="fullscreen-button" type="button" aria-label="Enter full screen">⛶</button>
+            </div>
+          </div>
+        </div>
+        <div class="stage-caption">
+          <span><span class="caption-dot"></span> Everything stays on your device</span>
+          <span>Built for the big screen <span aria-hidden="true">↗</span></span>
+        </div>
+      </section>
+
+      <aside class="side-panel" aria-label="Presentation settings">
+        <div class="panel-heading">
+          <div>
+            <p class="eyebrow">SET UP YOUR SHOW</p>
+            <h2>Studio</h2>
+          </div>
+          <span class="sparkle" aria-hidden="true">✳</span>
+        </div>
+
+        <section class="panel-section">
+          <div class="section-title">
+            <div><span class="section-number">01</span><h3>Your content</h3></div>
+            <span class="optional-tag">PPTX · MP4</span>
+          </div>
+          <p class="section-description">Open a slide deck or video from your computer.</p>
+          <label class="upload-card" for="content-file">
+            <span class="upload-icon" aria-hidden="true">↥</span>
+            <span class="upload-copy"><strong>Choose a file</strong><small>PPTX · up to 3 GB · MP4 · up to 500 MB</small></span>
+            <span class="upload-arrow" aria-hidden="true">→</span>
+          </label>
+          <input id="content-file" class="visually-hidden" type="file" accept=".pptx,video/mp4,.mp4">
+          <button class="folder-connect" id="connect-folder" type="button">
+            <span class="folder-connect-icon" aria-hidden="true">▱</span>
+            <span class="folder-connect-copy"><strong>Connect a folder</strong><small>Browse files where they’re stored</small></span>
+            <span class="upload-arrow" aria-hidden="true">→</span>
+          </button>
+          <div class="folder-browser hidden" id="folder-browser">
+            <div class="folder-browser-heading">
+              <span id="folder-name">Folder</span>
+              <button id="refresh-folder" type="button">Refresh</button>
+            </div>
+            <div class="folder-files" id="folder-files"></div>
+          </div>
+          <div class="file-chip hidden" id="file-chip">
+            <span class="file-type" id="file-type">PPTX</span>
+            <span class="file-name" id="file-name"></span>
+            <button class="remove-file" id="remove-file" type="button" aria-label="Remove file">×</button>
+          </div>
+        </section>
+
+        <div class="panel-divider"></div>
+
+        <section class="panel-section music-section">
+          <div class="section-title">
+            <div><span class="section-number">02</span><h3>Set the mood</h3></div>
+            <span class="optional-tag">OPTIONAL</span>
+          </div>
+          <p class="section-description">Add a soundtrack to your presentation.</p>
+          <label class="field-label" for="music-select">BACKGROUND MUSIC</label>
+          <div class="select-wrap">
+            <select id="music-select">
+              <option value="none">No music</option>
+              <option value="ambient">Quiet atmosphere · ambient</option>
+              <option value="pulse">Slow motion · mellow pulse</option>
+            </select>
+            <span class="select-chevron" aria-hidden="true">⌄</span>
+          </div>
+          <div class="audio-controls hidden" id="audio-controls">
+            <button class="audio-toggle" id="audio-toggle" type="button" aria-label="Play music">▶</button>
+            <div class="audio-track">
+              <span id="audio-track-title">Ambient</span>
+              <div class="audio-progress"><span id="audio-progress"></span></div>
+            </div>
+            <span class="audio-time" id="audio-time">00:00</span>
+            <button class="audio-volume" id="mute-button" type="button" aria-label="Mute music">♫</button>
+          </div>
+          <label class="custom-audio" for="music-file">
+            <span aria-hidden="true">＋</span> Add your own audio
+          </label>
+          <input id="music-file" class="visually-hidden" type="file" accept="audio/*">
+          <div class="custom-audio-name hidden" id="custom-audio-name"></div>
+          <audio id="uploaded-audio" loop></audio>
+        </section>
+
+        <div class="panel-divider"></div>
+
+        <section class="panel-section">
+          <div class="section-title">
+            <div><span class="section-number">03</span><h3>Presentation</h3></div>
+          </div>
+          <div class="setting-row">
+            <span><strong>Autoplay slides</strong><small>Move through slides automatically</small></span>
+            <label class="switch">
+              <input id="autoplay-toggle" type="checkbox">
+              <span class="switch-track"></span>
+            </label>
+          </div>
+          <div class="setting-row interval-row hidden" id="interval-row">
+            <label for="slide-interval">Advance every</label>
+            <select id="slide-interval" class="interval-select">
+              <option value="5">5 seconds</option>
+              <option value="10" selected>10 seconds</option>
+              <option value="20">20 seconds</option>
+              <option value="30">30 seconds</option>
+            </select>
+          </div>
+        </section>
+
+        <div class="panel-bottom">
+          <span class="privacy-icon" aria-hidden="true">◈</span>
+          <span>Your files are opened locally and never uploaded.</span>
+        </div>
+      </aside>
+    </main>
+    <footer class="footer"><span>STAGE STUDIO</span><span>Make every moment count.</span></footer>
+  </div>
+  <script type="module" src="/app.js"></script>
+</body>
+</html>

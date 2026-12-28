@@ -1,0 +1,47 @@
+.pptx-transition-enter { animation-duration: var(--transition-duration, 600ms); animation-timing-function: ease-out; animation-fill-mode: both; }
+.pptx-transition-enter[data-transition="fade"] { animation-name: pptx-transition-fade; }
+.pptx-transition-enter[data-transition="dissolve"] { animation-name: pptx-transition-dissolve; }
+.pptx-transition-enter[data-transition="zoom"] { animation-name: pptx-transition-zoom; }
+.pptx-transition-enter[data-transition="wheel"], .pptx-transition-enter[data-transition="newsflash"] { animation-name: pptx-transition-wheel; }
+.pptx-transition-enter[data-transition="push"] { animation-name: pptx-transition-push; }
+.pptx-transition-enter[data-transition="cover"] { animation-name: pptx-transition-cover; }
+.pptx-transition-enter[data-transition="pull"] { animation-name: pptx-transition-pull; }
+.pptx-transition-enter[data-transition="wipe"], .pptx-transition-enter[data-transition="strips"] { animation-name: pptx-transition-wipe; }
+.pptx-transition-enter[data-transition="split"] { animation-name: pptx-transition-split; }
+.pptx-transition-enter[data-transition="blinds"], .pptx-transition-enter[data-transition="checker"], .pptx-transition-enter[data-transition="comb"] { animation-name: pptx-transition-blinds; }
+.pptx-transition-enter[data-transition="circle"] { animation-name: pptx-transition-circle; }
+.pptx-transition-enter[data-transition="diamond"], .pptx-transition-enter[data-transition="plus"], .pptx-transition-enter[data-transition="wedge"] { animation-name: pptx-transition-diamond; }
+
+@keyframes pptx-transition-fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes pptx-transition-dissolve { from { opacity: 0; filter: blur(7px); } to { opacity: 1; filter: blur(0); } }
+@keyframes pptx-transition-zoom { from { opacity: 0; transform: scale(.72); } to { opacity: 1; transform: scale(1); } }
+@keyframes pptx-transition-wheel { from { opacity: 0; transform: scale(.5) rotate(-45deg); } to { opacity: 1; transform: scale(1) rotate(0); } }
+@keyframes pptx-transition-push {
+  from { transform: translate(var(--transition-x), var(--transition-y)); }
+  to { transform: translate(0, 0); }
+}
+@keyframes pptx-transition-cover {
+  from { transform: translate(var(--transition-x), var(--transition-y)); }
+  to { transform: translate(0, 0); }
+}
+@keyframes pptx-transition-pull {
+  from { opacity: 0; transform: translate(calc(var(--transition-x) * -.18), calc(var(--transition-y) * -.18)) scale(.88); }
+  to { opacity: 1; transform: translate(0, 0) scale(1); }
+}
+@keyframes pptx-transition-wipe {
+  from { clip-path: inset(var(--wipe-top) var(--wipe-right) var(--wipe-bottom) var(--wipe-left)); }
+  to { clip-path: inset(0); }
+}
+@keyframes pptx-transition-split {
+  from { clip-path: inset(var(--split-top) var(--split-right) var(--split-bottom) var(--split-left)); }
+  to { clip-path: inset(0); }
+}
+@keyframes pptx-transition-blinds { from { opacity: .12; clip-path: inset(0 0 90% 0); } to { opacity: 1; clip-path: inset(0); } }
+@keyframes pptx-transition-circle { from { clip-path: circle(0 at 50% 50%); } to { clip-path: circle(75% at 50% 50%); } }
+@keyframes pptx-transition-diamond { from { clip-path: polygon(50% 50%, 50% 50%, 50% 50%, 50% 50%); } to { clip-path: polygon(50% -5%, 105% 50%, 50% 105%, -5% 50%); } }
+
+.pptx-transition-enter[data-direction="l"] { --transition-x: -100%; --transition-y: 0; --wipe-top: 0; --wipe-right: 100%; --wipe-bottom: 0; --wipe-left: 0; --split-top: 0; --split-right: 50%; --split-bottom: 0; --split-left: 50%; }
+.pptx-transition-enter[data-direction="r"] { --transition-x: 100%; --transition-y: 0; --wipe-top: 0; --wipe-right: 0; --wipe-bottom: 0; --wipe-left: 100%; --split-top: 0; --split-right: 50%; --split-bottom: 0; --split-left: 50%; }
+.pptx-transition-enter[data-direction="u"] { --transition-x: 0; --transition-y: -100%; --wipe-top: 100%; --wipe-right: 0; --wipe-bottom: 0; --wipe-left: 0; --split-top: 50%; --split-right: 0; --split-bottom: 50%; --split-left: 0; }
+.pptx-transition-enter[data-direction="d"] { --transition-x: 0; --transition-y: 100%; --wipe-top: 0; --wipe-right: 0; --wipe-bottom: 100%; --wipe-left: 0; --split-top: 50%; --split-right: 0; --split-bottom: 50%; --split-left: 0; }
+.pptx-transition-enter[data-orientation="vert"][data-transition="split"] { --split-top: 50%; --split-right: 0; --split-bottom: 50%; --split-left: 0; }
