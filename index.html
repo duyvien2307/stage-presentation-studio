@@ -29,6 +29,10 @@
             <h1 id="presentation-title">Untitled presentation</h1>
           </div>
           <div class="stage-actions">
+            <button class="projector-button" id="remote-button" type="button">
+              <span aria-hidden="true">⌖</span> Phone remote
+              <span class="remote-badge hidden" id="remote-badge">0</span>
+            </button>
             <button class="projector-button" id="projector-button" type="button">
               <span aria-hidden="true">▣</span> Projector view
             </button>
@@ -76,6 +80,38 @@
             </div>
           </div>
         </div>
+        <section class="slide-strip-dock hidden" id="slide-strip-dock" aria-label="Slide navigator">
+          <div class="queue-dock-header">
+            <div class="queue-dock-title">
+              <span class="queue-dot" aria-hidden="true"></span>
+              <strong>Slides</strong>
+              <span class="queue-count" id="slide-strip-count">0 slides</span>
+            </div>
+            <div class="queue-dock-actions">
+              <button class="queue-collapse-btn" id="slide-strip-collapse" type="button" aria-label="Toggle slides strip" aria-expanded="true">▾</button>
+            </div>
+          </div>
+          <div class="slide-strip" id="slide-strip"></div>
+        </section>
+        <section class="queue-dock" id="queue-dock" aria-label="Media queue">
+          <div class="queue-dock-header">
+            <div class="queue-dock-title">
+              <span class="queue-dot" aria-hidden="true"></span>
+              <strong>Media sequence</strong>
+              <span class="queue-count" id="queue-count">0 items</span>
+            </div>
+            <div class="queue-dock-actions">
+              <button class="queue-nav-btn" id="queue-prev" type="button" title="Previous item" disabled>‹ Prev</button>
+              <button class="queue-nav-btn" id="queue-next" type="button" title="Next item" disabled>Next ›</button>
+              <label class="queue-add-btn" for="queue-files-input">＋ Add slides / videos</label>
+              <input id="queue-files-input" class="visually-hidden" type="file" multiple accept=".pptx,video/mp4,.mp4">
+              <button class="queue-collapse-btn" id="queue-collapse" type="button" aria-label="Toggle media sequence" aria-expanded="true">▾</button>
+            </div>
+          </div>
+          <div class="queue-strip" id="queue-strip">
+            <p class="queue-empty" id="queue-empty">Add PPTX slides or MP4 videos to build a sequence (e.g. Slide → Video → Slide), or connect a folder.</p>
+          </div>
+        </section>
         <div class="stage-caption">
           <span><span class="caption-dot"></span> Everything stays on your device</span>
           <span>Built for the big screen <span aria-hidden="true">↗</span></span>
@@ -163,6 +199,15 @@
             <div><span class="section-number">03</span><h3>Presentation</h3></div>
           </div>
           <div class="setting-row">
+            <label for="aspect-ratio-select"><strong>Screen aspect</strong><small>Match your projector or display</small></label>
+            <select id="aspect-ratio-select" class="interval-select">
+              <option value="auto" selected>Auto</option>
+              <option value="16:9">16:9 Widescreen</option>
+              <option value="4:3">4:3 Standard</option>
+              <option value="4:3-squeeze">4:3 Squeeze (Horizontal)</option>
+            </select>
+          </div>
+          <div class="setting-row">
             <span><strong>Autoplay slides</strong><small>Move through slides automatically</small></span>
             <label class="switch">
               <input id="autoplay-toggle" type="checkbox">
@@ -187,6 +232,31 @@
       </aside>
     </main>
     <footer class="footer"><span>STAGE STUDIO</span><span>Make every moment count.</span></footer>
+  </div>
+  <div class="remote-modal hidden" id="remote-modal" role="dialog" aria-modal="true" aria-labelledby="remote-modal-title">
+    <div class="remote-modal-backdrop" id="remote-modal-backdrop"></div>
+    <div class="remote-modal-card">
+      <div class="remote-modal-head">
+        <div>
+          <p class="eyebrow">PHONE CONTROLLER</p>
+          <h2 id="remote-modal-title">Scan QR to control slides</h2>
+        </div>
+        <button class="icon-button" id="remote-modal-close" type="button" aria-label="Close QR dialog">×</button>
+      </div>
+      <div class="remote-qr-wrap">
+        <canvas id="remote-qr" width="220" height="220"></canvas>
+      </div>
+      <p class="remote-status-text" id="remote-status-text">Waiting for phone connection…</p>
+      <div class="remote-host-row hidden" id="remote-host-row">
+        <label class="field-label" for="remote-host-select">NETWORK ADDRESS</label>
+        <select id="remote-host-select"></select>
+      </div>
+      <div class="remote-url-row">
+        <input id="remote-url" type="text" readonly aria-label="Remote control URL">
+        <button class="projector-button" id="remote-copy" type="button">Copy</button>
+      </div>
+      <p class="remote-modal-note">Connect your phone to the same Wi-Fi network, then scan the QR code with your camera.</p>
+    </div>
   </div>
   <script type="module" src="/app.js"></script>
 </body>

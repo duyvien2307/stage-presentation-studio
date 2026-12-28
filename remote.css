@@ -1,0 +1,360 @@
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+
+html, body {
+  margin: 0;
+  padding: 0;
+  min-height: 100dvh;
+  background: #11111a;
+  color: #f3f1f8;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  touch-action: manipulation;
+}
+
+.remote-shell {
+  min-height: 100dvh;
+  max-width: 480px;
+  margin: 0 auto;
+  padding: 18px 18px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.remote-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.remote-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  font-weight: 700;
+  font-size: 16px;
+  letter-spacing: -0.02em;
+}
+
+.brand-mark {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  background: #b89bff;
+  color: #15111e;
+  display: grid;
+  place-items: center;
+  font-weight: 800;
+}
+
+.brand-dot { color: #b89bff; }
+
+.connection-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 11px;
+  border-radius: 999px;
+  background: #1b1a24;
+  border: 1px solid #302e3d;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: #b4aec2;
+}
+
+.status-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #f59e0b;
+}
+
+.connection-pill.is-connected .status-dot { background: #34d399; }
+.connection-pill.is-connected { color: #d8f8eb; border-color: #265947; }
+.connection-pill.is-error .status-dot { background: #f87171; }
+
+.status-card {
+  background: #181722;
+  border: 1px solid #2d2b3a;
+  border-radius: 14px;
+  padding: 16px;
+}
+
+.eyebrow {
+  margin: 0 0 6px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  color: #8f899f;
+}
+
+#remote-title {
+  margin: 0 0 14px;
+  font-size: 18px;
+  line-height: 1.3;
+  font-weight: 700;
+  color: #f4f2f9;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.slide-readout {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.readout-box {
+  background: #12111a;
+  border: 1px solid #262433;
+  border-radius: 10px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.readout-label {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  color: #857f95;
+}
+
+.readout-box strong {
+  font-size: 20px;
+  font-weight: 700;
+  color: #e4dcff;
+}
+
+.nav-controls {
+  flex: 1;
+  display: grid;
+  grid-template-columns: 1fr 1.35fr;
+  gap: 12px;
+  min-height: 190px;
+}
+
+.video-play-btn {
+  border: 1px solid #3c7c7e;
+  border-radius: 14px;
+  background: #1a3135;
+  color: #dff9fa;
+  padding: 16px;
+  font-size: 16px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  cursor: pointer;
+}
+
+.video-play-btn.hidden {
+  display: none;
+}
+
+.nav-btn {
+  border: 1px solid #353244;
+  border-radius: 16px;
+  background: #1e1c29;
+  color: #f3f1f8;
+  font-size: 17px;
+  font-weight: 700;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  cursor: pointer;
+  transition: transform 0.08s ease, background 0.15s ease, opacity 0.15s ease;
+}
+
+.nav-next {
+  background: #b89bff;
+  border-color: #c9b3ff;
+  color: #15111e;
+}
+
+.nav-arrow {
+  font-size: 32px;
+  line-height: 1;
+}
+
+.nav-btn:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.nav-btn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.quick-actions {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+}
+
+.action-btn {
+  border: 1px solid #2e2c3b;
+  border-radius: 12px;
+  background: #181722;
+  color: #d8d3e4;
+  padding: 12px 8px;
+  font-size: 12px;
+  font-weight: 600;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+
+.action-btn.is-active {
+  border-color: #b89bff;
+  background: #252038;
+  color: #e6dcff;
+}
+
+.action-btn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.remote-queue {
+  background: #181722;
+  border: 1px solid #2d2b3a;
+  border-radius: 14px;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.remote-queue-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.remote-queue-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.remote-queue-title .eyebrow {
+  margin: 0;
+}
+
+.remote-queue-count {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 99px;
+  background: #242232;
+  color: #bfb8d4;
+}
+
+.remote-queue-nav {
+  display: flex;
+  gap: 6px;
+}
+
+.queue-step-btn {
+  border: 1px solid #353244;
+  border-radius: 7px;
+  background: #201e2b;
+  color: #dfd9ee;
+  padding: 6px 10px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.queue-step-btn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.remote-queue-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 220px;
+  overflow-y: auto;
+}
+
+.remote-queue-empty {
+  margin: 4px 0;
+  text-align: center;
+  font-size: 12px;
+  color: #7b758b;
+}
+
+.remote-queue-item {
+  border: 1px solid #2c2a3a;
+  border-radius: 10px;
+  background: #13121b;
+  color: #f0edf8;
+  padding: 10px 12px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.remote-queue-item.is-active {
+  border-color: #b89bff;
+  background: #252038;
+}
+
+.remote-queue-idx {
+  font-size: 11px;
+  font-weight: 700;
+  color: #8b859c;
+  min-width: 20px;
+}
+
+.remote-queue-badge {
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  padding: 3px 6px;
+  border-radius: 4px;
+  background: #2d2547;
+  color: #cbb6ff;
+}
+
+.remote-queue-badge.is-video {
+  background: #1c3538;
+  color: #7ee2e6;
+}
+
+.remote-queue-name {
+  flex: 1;
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.remote-queue-active {
+  font-size: 9px;
+  font-weight: 800;
+  color: #34d399;
+  letter-spacing: 0.06em;
+}
+
+.remote-hint {
+  margin: 0;
+  text-align: center;
+  font-size: 12px;
+  color: #7b758b;
+}

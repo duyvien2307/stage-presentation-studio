@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <meta name="theme-color" content="#11111a">
+  <title>Stage — Phone Remote</title>
+  <link rel="stylesheet" href="/remote.css">
+</head>
+<body>
+  <main class="remote-shell">
+    <header class="remote-header">
+      <div class="remote-brand">
+        <span class="brand-mark" aria-hidden="true">S</span>
+        <span>stage<span class="brand-dot">.</span></span>
+      </div>
+      <span class="connection-pill" id="connection-pill">
+        <span class="status-dot"></span>
+        <span id="connection-text">CONNECTING</span>
+      </span>
+    </header>
+
+    <section class="status-card">
+      <p class="eyebrow">NOW PRESENTING</p>
+      <h1 id="remote-title">Untitled presentation</h1>
+      <div class="slide-readout">
+        <div class="readout-box">
+          <span class="readout-label" id="remote-primary-label">SLIDE</span>
+          <strong id="remote-slide">— / —</strong>
+        </div>
+        <div class="readout-box">
+          <span class="readout-label" id="remote-secondary-label">EFFECTS</span>
+          <strong id="remote-effects">0 / 0</strong>
+        </div>
+      </div>
+    </section>
+
+    <button class="video-play-btn hidden" id="remote-video-toggle" type="button">
+      <span id="remote-video-icon" aria-hidden="true">▶</span>
+      <span id="remote-video-label">Play video</span>
+    </button>
+
+    <section class="nav-controls" aria-label="Slide navigation">
+      <button class="nav-btn nav-prev" id="remote-prev" type="button" disabled>
+        <span class="nav-arrow" aria-hidden="true">←</span>
+        <span id="remote-prev-label">Previous</span>
+      </button>
+      <button class="nav-btn nav-next" id="remote-next" type="button" disabled>
+        <span class="nav-arrow" aria-hidden="true">→</span>
+        <span id="remote-next-label">Next</span>
+      </button>
+    </section>
+
+    <section class="quick-actions" aria-label="Quick actions">
+      <button class="action-btn" id="remote-first" type="button" disabled>
+        <span aria-hidden="true">⏮</span>
+        <span>First slide</span>
+      </button>
+      <button class="action-btn" id="remote-autoplay" type="button">
+        <span aria-hidden="true">▶</span>
+        <span id="remote-autoplay-label">Autoplay: Off</span>
+      </button>
+      <button class="action-btn" id="remote-music" type="button">
+        <span aria-hidden="true">♫</span>
+        <span id="remote-music-label">Music: Off</span>
+      </button>
+    </section>
+
+    <section class="remote-queue" aria-label="Media sequence">
+      <div class="remote-queue-head">
+        <div class="remote-queue-title">
+          <span class="eyebrow">MEDIA SEQUENCE</span>
+          <span class="remote-queue-count" id="remote-queue-count">0</span>
+        </div>
+        <div class="remote-queue-nav">
+          <button class="queue-step-btn" id="remote-queue-prev" type="button" disabled>‹ Prev</button>
+          <button class="queue-step-btn" id="remote-queue-next" type="button" disabled>Next ›</button>
+        </div>
+      </div>
+      <div class="remote-queue-list" id="remote-queue-list">
+        <p class="remote-queue-empty" id="remote-queue-empty">No slides or videos in sequence yet.</p>
+      </div>
+    </section>
+
+    <p class="remote-hint" id="remote-hint">Keep your phone on the same Wi-Fi network as the presentation computer.</p>
+  </main>
+  <script type="module" src="/remote.js"></script>
+</body>
+</html>
