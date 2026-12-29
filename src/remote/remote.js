@@ -17,6 +17,12 @@ const musicLabel = document.querySelector("#remote-music-label");
 const fadeButton = document.querySelector("#remote-fade");
 const muteButton = document.querySelector("#remote-mute");
 const muteLabel = document.querySelector("#remote-mute-label");
+const freezeButton = document.querySelector("#remote-freeze");
+const freezeLabel = document.querySelector("#remote-freeze-label");
+const standbyButton = document.querySelector("#remote-standby");
+const standbyLabel = document.querySelector("#remote-standby-label");
+const loopButton = document.querySelector("#remote-loop");
+const loopLabel = document.querySelector("#remote-loop-label");
 const screenLeftBtn = document.querySelector("#remote-screen-left");
 const screenMainBtn = document.querySelector("#remote-screen-main");
 const screenRightBtn = document.querySelector("#remote-screen-right");
@@ -65,13 +71,16 @@ function renderState(state) {
   const hasSlides = state.slideCount > 0;
 
   videoToggleButton.classList.toggle("hidden", !isVideo);
+  loopButton.classList.toggle("hidden", !isVideo);
   if (isVideo) {
     primaryLabelEl.textContent = "VIDEO TIME";
-    secondaryLabelEl.textContent = "STATUS";
+    secondaryLabelEl.textContent = "REMAINING";
     slideEl.textContent = state.videoDuration > 0
       ? `${formatTime(state.videoTime)} / ${formatTime(state.videoDuration)}`
       : "00:00";
-    effectsEl.textContent = state.videoPaused ? "PAUSED" : "PLAYING";
+    effectsEl.textContent = state.videoDuration > 0
+      ? `-${formatTime(state.videoRemaining ?? Math.max(0, state.videoDuration - state.videoTime))}`
+      : (state.videoPaused ? "PAUSED" : "PLAYING");
     videoIconEl.textContent = state.videoPaused ? "▶" : "Ⅱ";
     videoLabelEl.textContent = state.videoPaused ? "Play video" : "Pause video";
     prevLabelEl.textContent = "-10s";
@@ -105,6 +114,17 @@ function renderState(state) {
   fadeButton.disabled = !state.musicPlaying;
   muteButton.classList.toggle("is-active", Boolean(state.musicMuted));
   muteLabel.textContent = state.musicMuted ? "Muted" : "Mute: Off";
+
+  freezeButton.classList.add("is-freeze");
+  freezeButton.classList.toggle("is-active", Boolean(state.freezeActive));
+  freezeLabel.textContent = state.freezeActive ? "Freeze: ON" : "Freeze: Off";
+
+  standbyButton.classList.add("is-standby");
+  standbyButton.classList.toggle("is-active", Boolean(state.standbyActive));
+  standbyLabel.textContent = state.standbyActive ? "Standby: ON" : "Standby: Off";
+
+  loopButton.classList.toggle("is-active", Boolean(state.videoLoop));
+  loopLabel.textContent = state.videoLoop ? "Loop: ON" : "Loop: Off";
 
   screenLeftBtn.classList.toggle("is-open", Boolean(state.screens?.left?.open));
   screenMainBtn.classList.toggle("is-open", Boolean(state.screens?.main?.open));
@@ -223,8 +243,9 @@ function renderQueue(queue, activeIndex) {
     indexSpan.textContent = String(idx + 1).padStart(2, "0");
 
     const badge = document.createElement("span");
-    badge.className = `remote-queue-badge${item.kind === "mp4" ? " is-video" : ""}`;
-    badge.textContent = item.kind === "mp4" ? "VIDEO" : "SLIDE";
+    const badgeClass = item.kind === "mp4" ? " is-video" : item.kind === "pdf" ? " is-pdf" : item.kind === "image" ? " is-img" : "";
+    badge.className = `remote-queue-badge${badgeClass}`;
+    badge.textContent = item.kind === "mp4" ? "VIDEO" : item.kind === "pdf" ? "PDF" : item.kind === "image" ? "IMG" : "SLIDE";
 
     const name = document.createElement("span");
     name.className = "remote-queue-name";
@@ -288,6 +309,9 @@ autoplayButton.addEventListener("click", () => sendCommand("toggle-autoplay"));
 musicButton.addEventListener("click", () => sendCommand("toggle-music"));
 fadeButton.addEventListener("click", () => sendCommand("audio-fade"));
 muteButton.addEventListener("click", () => sendCommand("audio-mute"));
+freezeButton.addEventListener("click", () => sendCommand("toggle-freeze"));
+standbyButton.addEventListener("click", () => sendCommand("toggle-standby"));
+loopButton.addEventListener("click", () => sendCommand("toggle-video-loop"));
 function bindWingScreenButton(button, role) {
   let lastTap = 0;
   button.addEventListener("click", () => {

@@ -1,3 +1,5 @@
+import * as pdfjsLib from "pdfjs-dist";
+import pdfWorkerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import { playSlideTransition, readSlideTransition } from "../effects/presentation-effects.js";
 import {
   applySlideAnimation,
@@ -5,6 +7,8 @@ import {
   resetSlideAnimations,
   restoreSlideAnimationProgress
 } from "../effects/slide-animations.js";
+
+pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 
 const query = new URLSearchParams(location.search);
 const channelId = query.get("channel");
@@ -21,6 +25,13 @@ const pptxViewport = document.querySelector("#projection-pptx");
 const pptxContainer = document.querySelector("#projection-pptx-container");
 const video = document.querySelector("#projection-video");
 const projectionImage = document.querySelector("#projection-image");
+const pdfCanvas = document.querySelector("#projection-pdf");
+const titleBanner = document.querySelector("#projection-title-banner");
+const bannerLogo = document.querySelector("#projection-banner-logo");
+const bannerTitle = document.querySelector("#projection-banner-title");
+const bannerSub = document.querySelector("#projection-banner-sub");
+const standbyOverlay = document.querySelector("#projection-standby");
+const standbyLogo = document.querySelector("#projection-standby-logo");
 const errorMessage = document.querySelector("#projection-error");
 const statusText = document.querySelector("#projection-status-text");
 const notice = document.querySelector("#projection-notice");
@@ -31,6 +42,8 @@ let previewer = null;
 let mediaUrl = null;
 let currentKind = null;
 let hdSlides = [];
+let pdfDoc = null;
+let pdfRenderTask = null;
 let renderGeneration = 0;
 let slideTransitions = [];
 let slideAnimations = [];
@@ -129,6 +142,13 @@ function clearMedia() {
   projectionImage.removeAttribute("src");
   projectionImage.classList.add("hidden");
   projectionImage.classList.remove("is-brand");
+  pdfRenderTask?.cancel();
+  pdfRenderTask = null;
+  pdfDoc?.destroy();
+  pdfDoc = null;
+  pdfCanvas.classList.add("hidden");
+  titleBanner.classList.add("hidden");
+  standbyOverlay.classList.add("hidden");
   pptxContainer.replaceChildren();
   waiting.classList.remove("hidden");
   pptxViewport.classList.add("hidden");
@@ -318,6 +338,44 @@ function renderHdSlide(index) {
   img.alt = `Slide ${index + 1}`;
 }
 
+async function renderPdfPage(pageIndex, generation = renderGeneration) {
+  if (!pdfDoc || generation !== renderGeneration) return;
+  const pageNum = Math.max(1, Math.min(pdfDoc.numPages, pageIndex + 1));
+  const page = await pdfDoc.getPage(pageNum);
+  if (generation !== renderGeneration) return;
+  const baseViewport = page.getViewport({ scale: 1 });
+  const ratio = baseViewport.width / Math.max(1, baseViewport.height);
+  fitStage(ratio);
+  const targetWidth = Math.max(640, stage.clientWidth * (window.devicePixelRatio || 1));
+  const scale = targetWidth / Math.max(1, baseViewport.width);
+  const viewport = page.getViewport({ scale });
+  pdfCanvas.width = Math.round(viewport.width);
+  pdfCanvas.height = Math.round(viewport.height);
+  const ctx = pdfCanvas.getContext("2d");
+  pdfRenderTask?.cancel();
+  pdfRenderTask = page.render({ canvasContext: ctx, viewport });
+  try {
+    await pdfRenderTask.promise;
+  } catch (error) {
+    if (error?.name !== "RenderingCancelledException") {
+      console.error("Could not render PDF page on projector.", error);
+    }
+  }
+}
+
+function applyStandbyState(active, logoUrl) {
+  if (logoUrl) {
+    standbyLogo.src = logoUrl;
+  }
+  standbyOverlay.classList.toggle("hidden", !active);
+}
+
+function updateTitleBanner(data) {
+  if (data.logoUrl) bannerLogo.src = data.logoUrl;
+  bannerTitle.textContent = data.title || "Stage Presentation";
+  bannerSub.textContent = data.subtitle || "";
+}
+
 async function showContent(message) {
   if (
     message.kind === "pptx-hd" &&
@@ -334,6 +392,8 @@ async function showContent(message) {
   const generation = ++renderGeneration;
   detachActivePreviewer();
   video.pause();
+  pdfRenderTask?.cancel();
+  pdfRenderTask = null;
   if (mediaUrl) URL.revokeObjectURL(mediaUrl);
   mediaUrl = null;
   currentKind = message.kind;
@@ -342,6 +402,12 @@ async function showContent(message) {
   animationStep = message.animationStep ?? 0;
   waiting.classList.add("hidden");
   errorMessage.classList.add("hidden");
+  pdfCanvas.classList.add("hidden");
+  titleBanner.classList.add("hidden");
+  if (message.kind !== "pdf") {
+    pdfDoc?.destroy();
+    pdfDoc = null;
+  }
   if (message.kind === "brand") {
     pptxViewport.classList.add("hidden");
     video.classList.add("hidden");
@@ -350,8 +416,23 @@ async function showContent(message) {
     hdSlides = [];
     projectionImage.classList.remove("hidden");
     projectionImage.classList.add("is-brand");
-    projectionImage.src = "/brand-logo.jpg";
+    projectionImage.src = message.logoUrl || "/brand-logo.jpg";
     fitStage(1);
+    statusText.textContent = "CONNECTED TO PRESENTER";
+    return;
+  }
+  if (message.kind === "title") {
+    pptxViewport.classList.add("hidden");
+    video.classList.add("hidden");
+    video.removeAttribute("src");
+    video.load();
+    projectionImage.removeAttribute("src");
+    projectionImage.classList.add("hidden");
+    projectionImage.classList.remove("is-brand");
+    hdSlides = [];
+    updateTitleBanner(message);
+    titleBanner.classList.remove("hidden");
+    fitStage(16 / 9);
     statusText.textContent = "CONNECTED TO PRESENTER";
     return;
   }
@@ -377,6 +458,29 @@ async function showContent(message) {
   projectionImage.removeAttribute("src");
   projectionImage.classList.add("hidden");
   projectionImage.classList.remove("is-brand");
+  if (message.kind === "pdf") {
+    pptxViewport.classList.add("hidden");
+    video.classList.add("hidden");
+    video.removeAttribute("src");
+    video.load();
+    hdSlides = [];
+    try {
+      const buffer = await message.file.arrayBuffer();
+      if (generation !== renderGeneration) return;
+      const loadingTask = pdfjsLib.getDocument({ data: buffer });
+      pdfDoc = await loadingTask.promise;
+      if (generation !== renderGeneration) return;
+      pdfCanvas.classList.remove("hidden");
+      await renderPdfPage(currentSlide, generation);
+      statusText.textContent = "CONNECTED TO PRESENTER";
+    } catch (error) {
+      console.error("Could not render PDF on projector.", error);
+      errorMessage.textContent = "This PDF could not be displayed on the projector.";
+      errorMessage.classList.remove("hidden");
+      statusText.textContent = "COULD NOT OPEN PDF";
+    }
+    return;
+  }
   if (message.kind === "pptx-hd") {
     video.classList.add("hidden");
     video.removeAttribute("src");
@@ -402,6 +506,7 @@ async function showContent(message) {
   pptxViewport.classList.add("hidden");
   video.classList.remove("hidden");
   video.muted = true;
+  video.loop = Boolean(message.videoLoop);
   video.src = mediaUrl;
   fitStage();
   video.addEventListener("loadedmetadata", () => {
@@ -437,6 +542,9 @@ function handleMessage({ data }) {
   } else if (data?.type === "reset") {
     send({ type: "content-ack" });
     clearMedia();
+  } else if (data?.type === "slide" && currentKind === "pdf" && pdfDoc) {
+    currentSlide = Math.max(0, Math.min(pdfDoc.numPages - 1, data.index));
+    renderPdfPage(currentSlide);
   } else if (data?.type === "slide" && currentKind === "pptx-hd") {
     currentSlide = Math.max(0, Math.min(hdSlides.length - 1, data.index));
     renderHdSlide(currentSlide);
@@ -459,11 +567,19 @@ function handleMessage({ data }) {
     animationStep = nextStep;
   } else if (data?.type === "video-sync") {
     syncVideo(data);
+  } else if (data?.type === "video-loop") {
+    video.loop = Boolean(data.loop);
+  } else if (data?.type === "standby") {
+    applyStandbyState(Boolean(data.active), data.logoUrl);
+  } else if (data?.type === "title-update") {
+    if (currentKind === "title") updateTitleBanner(data);
   } else if (data?.type === "aspect-ratio") {
     aspectMode = data.mode ?? "auto";
     fitStage(naturalStageRatio);
     if (currentKind === "pptx-hd") {
       renderHdSlide(currentSlide);
+    } else if (currentKind === "pdf" && pdfDoc) {
+      renderPdfPage(currentSlide);
     } else if (previewer) {
       requestAnimationFrame(() => {
         fitPreviewerToViewport(previewer);

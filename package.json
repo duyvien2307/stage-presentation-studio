@@ -9,6 +9,7 @@
     "preview": "vite preview --host 0.0.0.0"
   },
   "dependencies": {
+    "pdfjs-dist": "^6.5.438",
     "pptx-preview": "1.0.7",
     "qrcode": "^1.5.4"
   },

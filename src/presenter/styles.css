@@ -33,6 +33,9 @@ button { color: inherit; }
 .projector-button { border: 1px solid #4c4659; padding: 10px 13px; border-radius: 7px; background: #201e28; color: #d3c5f3; font-size: 11px; font-weight: 600; display: inline-flex; align-items: center; gap: 8px; cursor: pointer; transition: border-color .18s, background .18s; }
 .projector-button:hover { border-color: #a78af0; background: #2a2536; }
 .projector-button.is-open { border-color: #34d399; color: #d8f8eb; background: #182923; }
+.projector-button.is-freeze { border-color: #38bdf8; color: #e0f2fe; background: #152b38; }
+.projector-button.is-standby { border-color: #b89bff; color: #efe8ff; background: #2c2146; }
+.inline-btn-group { display: inline-flex; gap: 5px; align-items: center; }
 .display-routing-list { margin-top: 4px; padding-left: 4px; border-left: 2px solid #2e2b3c; }
 .projector-button span { font-size: 14px; }
 .projector-hint { margin: -11px 0 15px; color: #aaa4b4; font-size: 10px; line-height: 1.5; }
@@ -69,6 +72,7 @@ h1, h2, h3, p { margin-top: 0; }
 #pptx-container .pptx-preview-wrapper { overflow: hidden !important; }
 #pptx-container .pptx-preview-wrapper-next, #pptx-container .pptx-preview-wrapper-pagination { display: none; }
 .video-player { width: 100%; height: 100%; object-fit: contain; background: #000; }
+.stage-image, .pdf-canvas { width: 100%; height: 100%; object-fit: contain; background: #000; display: block; margin: auto; }
 .hd-slide-stage { width: 100%; height: 100%; display: grid; place-items: center; background: #000; overflow: hidden; }
 .hd-slide-img { width: 100%; height: 100%; object-fit: contain; display: block; }
 .slide-thumb-img { width: 100%; height: 100%; object-fit: cover; display: block; }
@@ -222,6 +226,7 @@ kbd { color: #9e9ba8; border: 1px solid #36353f; border-radius: 3px; padding: 2p
 .queue-nav-btn, .queue-add-btn, .queue-collapse-btn { border: 1px solid #363345; border-radius: 6px; background: #211f2b; color: #d8d3e6; padding: 5px 10px; font-size: 11px; font-weight: 600; cursor: pointer; transition: border-color .15s, background .15s; }
 .queue-nav-btn:hover:not(:disabled), .queue-add-btn:hover, .queue-collapse-btn:hover { border-color: #a78af0; background: #2a2638; }
 .queue-nav-btn:disabled { opacity: 0.35; cursor: not-allowed; }
+.queue-nav-btn.is-active { border-color: #34d399; background: #182b24; color: #d8f8eb; }
 .queue-add-btn { border-color: #5b4c84; background: #26203a; color: #e2d7ff; }
 .queue-strip { display: flex; align-items: stretch; gap: 10px; padding: 12px 14px; overflow-x: auto; min-height: 82px; scrollbar-width: thin; scrollbar-color: #3a3749 transparent; }
 .queue-dock.is-collapsed .queue-strip { display: none; }
@@ -234,6 +239,8 @@ kbd { color: #9e9ba8; border: 1px solid #36353f; border-radius: 3px; padding: 2p
 .queue-item-index { font: 600 10px var(--mono); color: #8c869d; }
 .queue-item-kind { font: 700 9px var(--mono); letter-spacing: .5px; padding: 2px 6px; border-radius: 4px; background: #2d2547; color: #cbb6ff; }
 .queue-item-kind.is-video { background: #1c3538; color: #7ee2e6; }
+.queue-item-kind.is-pdf { background: #3b2226; color: #fda4af; }
+.queue-item-kind.is-img { background: #2b3520; color: #bef264; }
 .queue-item-name { font-size: 12px; font-weight: 600; color: #edeaf6; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .queue-item-controls { display: flex; align-items: center; justify-content: space-between; gap: 4px; opacity: 0.72; }
 .queue-item:hover .queue-item-controls, .queue-item.is-active .queue-item-controls { opacity: 1; }

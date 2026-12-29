@@ -77,6 +77,18 @@
         <span aria-hidden="true">♩</span>
         <span id="remote-mute-label">Mute: Off</span>
       </button>
+      <button class="action-btn" id="remote-freeze" type="button">
+        <span aria-hidden="true">❄</span>
+        <span id="remote-freeze-label">Freeze: Off</span>
+      </button>
+      <button class="action-btn" id="remote-standby" type="button">
+        <span aria-hidden="true">★</span>
+        <span id="remote-standby-label">Standby: Off</span>
+      </button>
+      <button class="action-btn hidden" id="remote-loop" type="button">
+        <span aria-hidden="true">↻</span>
+        <span id="remote-loop-label">Loop: Off</span>
+      </button>
     </section>
 
     <section class="remote-card" aria-label="Screens and aspect ratio">
@@ -95,6 +107,7 @@
           <select id="remote-wing-left-mode">
             <option value="mirror">Mirror main</option>
             <option value="brand">Brand logo</option>
+            <option value="title">Title banner</option>
           </select>
         </label>
         <label class="remote-select-field">
@@ -102,6 +115,7 @@
           <select id="remote-wing-right-mode">
             <option value="mirror">Mirror main</option>
             <option value="brand">Brand logo</option>
+            <option value="title">Title banner</option>
           </select>
         </label>
         <label class="remote-select-field">

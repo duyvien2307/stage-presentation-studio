@@ -44,13 +44,19 @@
               <span aria-hidden="true">⌖</span> Phone remote
               <span class="remote-badge hidden" id="remote-badge">0</span>
             </button>
-            <button class="projector-button" id="wing-left-button" type="button" title="Open Left Wing display">
+            <button class="projector-button" id="freeze-button" type="button" title="Freeze main projector output while you browse">
+              <span aria-hidden="true">❄</span> Freeze
+            </button>
+            <button class="projector-button" id="standby-button" type="button" title="Show standby logo screen on projector">
+              <span aria-hidden="true">◈</span> Standby
+            </button>
+            <button class="projector-button" id="wing-left-button" type="button" title="Open Left Wing display (double-click to close)">
               <span aria-hidden="true">◧</span> Left wing
             </button>
             <button class="projector-button" id="projector-button" type="button" title="Open Main Projector display">
               <span aria-hidden="true">▣</span> Main screen
             </button>
-            <button class="projector-button" id="wing-right-button" type="button" title="Open Right Wing display">
+            <button class="projector-button" id="wing-right-button" type="button" title="Open Right Wing display (double-click to close)">
               <span aria-hidden="true">◨</span> Right wing
             </button>
             <button class="present-button" id="present-button" type="button">
@@ -80,6 +86,8 @@
             <div class="pptx-viewport hidden" id="pptx-viewport" aria-label="PowerPoint preview">
               <div id="pptx-container"></div>
             </div>
+            <canvas class="pdf-canvas hidden" id="pdf-canvas"></canvas>
+            <img class="stage-image hidden" id="stage-image" alt="Slide image">
             <video class="video-player hidden" id="video-player" controls playsinline></video>
             <div class="loading-overlay hidden" id="loading-overlay">
               <span class="spinner"></span><span id="loading-message">Preparing your presentation…</span>
@@ -90,6 +98,7 @@
               <button class="icon-button" id="previous-slide" type="button" aria-label="Previous slide" disabled>←</button>
               <span id="slide-counter">— / —</span>
               <button class="icon-button" id="next-slide" type="button" aria-label="Next slide" disabled>→</button>
+              <button class="queue-nav-btn hidden" id="video-loop-button" type="button" title="Loop video continuously">Loop: Off</button>
               <button class="queue-nav-btn hidden" id="skip-effects" type="button" title="Skip remaining effects and show full slide">Skip effects ⏭</button>
             </div>
             <div class="stage-tools">
@@ -108,8 +117,8 @@
             <div class="queue-dock-actions">
               <button class="queue-nav-btn" id="queue-prev" type="button" title="Previous item" disabled>‹ Prev</button>
               <button class="queue-nav-btn" id="queue-next" type="button" title="Next item" disabled>Next ›</button>
-              <label class="queue-add-btn" for="queue-files-input">＋ Add slides / videos</label>
-              <input id="queue-files-input" class="visually-hidden" type="file" multiple accept=".pptx,video/mp4,.mp4">
+              <label class="queue-add-btn" for="queue-files-input">＋ Add media</label>
+              <input id="queue-files-input" class="visually-hidden" type="file" multiple accept=".pptx,video/mp4,.mp4,.pdf,image/*">
               <button class="queue-collapse-btn" id="queue-collapse" type="button" aria-label="Toggle media sequence" aria-expanded="true">▾</button>
             </div>
           </div>
@@ -135,15 +144,15 @@
         <section class="panel-section">
           <div class="section-title">
             <div><span class="section-number">01</span><h3>Your content</h3></div>
-            <span class="optional-tag">PPTX · MP4</span>
+            <span class="optional-tag">PPTX · PDF · MP4 · IMG</span>
           </div>
-          <p class="section-description">Open a slide deck or video from your computer.</p>
+          <p class="section-description">Open slides, PDF, video, or images from your computer.</p>
           <label class="upload-card" for="content-file">
             <span class="upload-icon" aria-hidden="true">↥</span>
-            <span class="upload-copy"><strong>Choose a file</strong><small>PPTX · up to 3 GB · MP4 · up to 500 MB</small></span>
+            <span class="upload-copy"><strong>Choose a file</strong><small>PPTX · PDF · MP4 · PNG/JPG</small></span>
             <span class="upload-arrow" aria-hidden="true">→</span>
           </label>
-          <input id="content-file" class="visually-hidden" type="file" accept=".pptx,video/mp4,.mp4">
+          <input id="content-file" class="visually-hidden" type="file" accept=".pptx,video/mp4,.mp4,.pdf,image/*">
           <button class="folder-connect" id="connect-folder" type="button">
             <span class="folder-connect-icon" aria-hidden="true">▱</span>
             <span class="folder-connect-copy"><strong>Connect a folder</strong><small>Browse files where they’re stored</small></span>
@@ -249,18 +258,36 @@
             <select id="wing-left-mode" class="interval-select">
               <option value="mirror" selected>Mirror main</option>
               <option value="brand">Brand logo</option>
+              <option value="title">Title banner</option>
               <option value="custom">Custom file…</option>
             </select>
-            <input id="wing-left-file" class="visually-hidden" type="file" accept=".pptx,video/mp4,.mp4,image/*">
+            <input id="wing-left-file" class="visually-hidden" type="file" accept=".pptx,video/mp4,.mp4,.pdf,image/*">
           </div>
           <div class="setting-row">
             <label for="wing-right-mode"><strong>Right wing</strong><small>Content for right screen</small></label>
             <select id="wing-right-mode" class="interval-select">
               <option value="mirror" selected>Mirror main</option>
               <option value="brand">Brand logo</option>
+              <option value="title">Title banner</option>
               <option value="custom">Custom file…</option>
             </select>
-            <input id="wing-right-file" class="visually-hidden" type="file" accept=".pptx,video/mp4,.mp4,image/*">
+            <input id="wing-right-file" class="visually-hidden" type="file" accept=".pptx,video/mp4,.mp4,.pdf,image/*">
+          </div>
+          <div class="setting-row">
+            <span><strong>Standby logo</strong><small id="standby-logo-status">Default brand image</small></span>
+            <div class="inline-btn-group">
+              <label class="queue-nav-btn" for="standby-logo-input">Choose</label>
+              <input id="standby-logo-input" class="visually-hidden" type="file" accept="image/*">
+              <button class="queue-nav-btn hidden" id="standby-logo-reset" type="button">Reset</button>
+            </div>
+          </div>
+          <div class="setting-row">
+            <span><strong>Show preset</strong><small>Save or restore sequence &amp; settings</small></span>
+            <div class="inline-btn-group">
+              <button class="queue-nav-btn" id="save-show-btn" type="button">Save</button>
+              <label class="queue-nav-btn" for="load-show-input">Load</label>
+              <input id="load-show-input" class="visually-hidden" type="file" accept="application/json,.json">
+            </div>
           </div>
           <div class="setting-row">
             <span><strong>Display routing</strong><small id="display-routing-status">Manual window placement</small></span>

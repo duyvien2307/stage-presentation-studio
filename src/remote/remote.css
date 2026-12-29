@@ -408,6 +408,28 @@ html, body {
   color: #7ee2e6;
 }
 
+.remote-queue-badge.is-pdf {
+  background: #3d2129;
+  color: #fca5a5;
+}
+
+.remote-queue-badge.is-img {
+  background: #2f2a18;
+  color: #fde68a;
+}
+
+.action-btn.is-freeze.is-active {
+  border-color: #38bdf8;
+  background: rgba(56, 189, 248, 0.2);
+  color: #e0f2fe;
+}
+
+.action-btn.is-standby.is-active {
+  border-color: #f59e0b;
+  background: rgba(245, 158, 11, 0.2);
+  color: #fef3c7;
+}
+
 .remote-queue-name {
   flex: 1;
   min-width: 0;
