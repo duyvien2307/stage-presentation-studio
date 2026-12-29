@@ -225,6 +225,17 @@ function clearElementAnimation(element) {
   delete element.dataset.objectDirection;
 }
 
+function getAnimationTrigger(cTn) {
+  const nodeType = cTn?.getAttribute("nodeType");
+  if (nodeType === "withEffect") return "withPrevious";
+  if (nodeType === "afterEffect") return "afterPrevious";
+  return "click";
+}
+
+function resolveAnimationItems(entry) {
+  return Array.isArray(entry?.items) ? entry.items : (entry ? [entry] : []);
+}
+
 export async function readSlideAnimationsForSlide(presentation, slideIndex) {
   try {
     const slide = presentation?.slides?.[slideIndex];
@@ -243,7 +254,7 @@ export async function readSlideAnimationsForSlide(presentation, slideIndex) {
     const timing = doc.getElementsByTagNameNS(presentationNamespace, "timing")[0];
     if (!timing) return [];
 
-    const animations = [];
+    const rawAnimations = [];
     const seenEffectKeys = new Set();
 
     // Đọc theo đúng thứ tự xuất hiện của các khối hiệu ứng <p:cTn presetClass="entr|exit">
@@ -258,21 +269,24 @@ export async function readSlideAnimationsForSlide(presentation, slideIndex) {
       const shapeId = animationTarget(parNode);
       const targetPath = shapeId && targets.get(shapeId);
       if (!targetPath) {
-        if (shapeId) console.warn(`[Slide ${slideIndex + 1}] Không khớp được shapeId=${shapeId}`);
+        if (shapeId) console.warn(`[Slide ${slideIndex + 1}] Không khớp được shapeId=${shapeId} trên DOM`);
         continue;
       }
 
       const phase = presetClass === "exit" ? "out" : "in";
-      const effectKey = `${shapeId}:${phase}:${cTn.getAttribute("id") ?? animations.length}`;
+      const effectKey = `${shapeId}:${phase}:${cTn.getAttribute("id") ?? rawAnimations.length}`;
       if (seenEffectKeys.has(effectKey)) continue;
       seenEffectKeys.add(effectKey);
 
       const resolved = resolveEffectFromContainer(parNode, cTn);
-      animations.push({
+      rawAnimations.push({
         slideIndex,
+        shapeId,
         targetPath,
         topLevelCount,
         phase,
+        trigger: getAnimationTrigger(cTn),
+        order: rawAnimations.length + 1,
         effect: resolved.effect,
         direction: resolved.direction,
         duration: resolved.duration
@@ -280,17 +294,20 @@ export async function readSlideAnimationsForSlide(presentation, slideIndex) {
     }
 
     // Fallback nếu file PPTX tạo từ công cụ khác (Google Slides/Keynote) không có presetClass
-    if (animations.length === 0) {
+    if (rawAnimations.length === 0) {
       for (const effectNode of timing.getElementsByTagNameNS(presentationNamespace, "animEffect")) {
         const shapeId = animationTarget(effectNode);
         const targetPath = shapeId && targets.get(shapeId);
         if (!targetPath) continue;
         const normalized = normalizeFilter(effectNode.getAttribute("filter"));
-        animations.push({
+        rawAnimations.push({
           slideIndex,
+          shapeId,
           targetPath,
           topLevelCount,
           phase: effectNode.getAttribute("transition") === "out" ? "out" : "in",
+          trigger: "click",
+          order: rawAnimations.length + 1,
           effect: normalized.effect,
           direction: normalized.direction,
           duration: animationDuration(effectNode)
@@ -298,7 +315,34 @@ export async function readSlideAnimationsForSlide(presentation, slideIndex) {
       }
     }
 
-    return animations;
+    if (rawAnimations.length > 0 && typeof console?.table === "function") {
+      console.groupCollapsed(`[Slide ${slideIndex + 1}] Animations (${rawAnimations.length})`);
+      console.table(rawAnimations.map((a) => ({
+        order: a.order,
+        shapeId: a.shapeId,
+        effect: a.effect,
+        phase: a.phase,
+        trigger: a.trigger,
+        targetPath: a.targetPath.join(".")
+      })));
+      console.groupEnd();
+    }
+
+    // Gom nhóm theo từng lần click: withPrevious / afterPrevious đi kèm nhóm click hiện tại.
+    // Các hiệu ứng withPrevious / afterPrevious đứng trước lần click đầu tiên sẽ hiện sẵn (không ẩn).
+    const groupedSteps = [];
+    for (const anim of rawAnimations) {
+      if (anim.trigger === "click") {
+        groupedSteps.push({
+          ...anim,
+          items: [anim]
+        });
+      } else if (groupedSteps.length > 0) {
+        groupedSteps[groupedSteps.length - 1].items.push(anim);
+      }
+    }
+
+    return groupedSteps;
   } catch {
     return [];
   }
@@ -311,22 +355,27 @@ export async function readSlideAnimations(presentation) {
 
 export function resetSlideAnimations(container, slideIndex, animations) {
   const initialPhases = new Map();
-  for (const animation of animations) {
-    if (animation.slideIndex !== slideIndex) continue;
-    const targetKey = animation.targetPath.join(".");
-    if (!initialPhases.has(targetKey)) initialPhases.set(targetKey, animation.phase);
+  const allItems = [];
+  for (const entry of animations) {
+    for (const animation of resolveAnimationItems(entry)) {
+      if (animation.slideIndex !== slideIndex) continue;
+      allItems.push(animation);
+      const targetKey = animation.targetPath.join(".");
+      if (!initialPhases.has(targetKey)) initialPhases.set(targetKey, animation.phase);
+    }
   }
-  for (const animation of animations) {
-    if (animation.slideIndex !== slideIndex) continue;
+  for (const animation of allItems) {
     const element = getAnimationElement(container, animation);
-    if (!element) continue;
+    if (!element) {
+      console.warn(`[Slide ${slideIndex + 1}] Không tìm thấy phần tử DOM cho shapeId=${animation.shapeId ?? "?"} (path=${animation.targetPath.join(".")}) — giữ nguyên hiển thị.`);
+      continue;
+    }
     clearElementAnimation(element);
-    element.style.visibility = initialPhases.get(animation.targetPath.join(".")) === "in" ? "hidden" : "";
+    element.style.visibility = ""; // tạm thời: không ẩn trước đối tượng nào
   }
 }
 
-export function applySlideAnimation(container, animations, animationIndex, animate = true) {
-  const animation = animations[animationIndex];
+function applySingleAnimation(container, animation, animate = true) {
   if (!animation) return false;
   const element = getAnimationElement(container, animation);
   if (!element) return false;
@@ -356,6 +405,18 @@ export function applySlideAnimation(container, animations, animationIndex, anima
   return true;
 }
 
+export function applySlideAnimation(container, animations, animationIndex, animate = true) {
+  const entry = animations[animationIndex];
+  if (!entry) return false;
+  let applied = false;
+  for (const item of resolveAnimationItems(entry)) {
+    if (applySingleAnimation(container, item, animate)) {
+      applied = true;
+    }
+  }
+  return applied;
+}
+
 export function restoreSlideAnimationProgress(container, slideIndex, animations, completedCount) {
   resetSlideAnimations(container, slideIndex, animations);
   const indices = animations
@@ -363,5 +424,24 @@ export function restoreSlideAnimationProgress(container, slideIndex, animations,
     .filter((index) => index >= 0);
   for (const index of indices.slice(0, completedCount)) {
     applySlideAnimation(container, animations, index, false);
+  }
+  // Đảm bảo ở bước cuối luôn hiện đầy đủ nội dung giống thumbnail (trừ đối tượng có hiệu ứng exit cuối cùng)
+  if (completedCount >= indices.length) {
+    const finalPhases = new Map();
+    for (const index of indices) {
+      for (const item of resolveAnimationItems(animations[index])) {
+        finalPhases.set(item.targetPath.join("."), item.phase);
+      }
+    }
+    for (const index of indices) {
+      for (const item of resolveAnimationItems(animations[index])) {
+        const el = getAnimationElement(container, item);
+        if (!el) continue;
+        if (finalPhases.get(item.targetPath.join(".")) !== "out") {
+          clearElementAnimation(el);
+          el.style.visibility = "visible";
+        }
+      }
+    }
   }
 }

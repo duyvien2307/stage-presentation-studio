@@ -125,6 +125,7 @@ let pptxPreviewer = null;
 let pdfDoc = null;
 let pdfRenderTask = null;
 let hdSlideUrls = [];
+let hdSlideSteps = [];
 let hdDeckMeta = null;
 let contentLoadGeneration = 0;
 let freezeActive = false;
@@ -301,9 +302,12 @@ function syncScreenContent(role) {
       type: "content",
       kind: "pptx-hd",
       slides: hdSlideUrls,
+      slideSteps: hdSlideSteps,
+      transitions: slideTransitions,
       width: hdDeckMeta.width,
       height: hdDeckMeta.height,
       slideIndex,
+      animationStep,
       aspectMode
     });
     return;
@@ -369,6 +373,7 @@ function resetMedia() {
   currentFileUrl = null;
   currentContentFile = null;
   hdSlideUrls = [];
+  hdSlideSteps = [];
   hdDeckMeta = null;
   detachActivePreviewer();
   pdfRenderTask?.cancel();
@@ -441,7 +446,7 @@ function updateSlideControls() {
   videoLoopButton.classList.toggle("hidden", !isVideo);
   videoLoopButton.classList.toggle("is-active", videoLoop);
   videoLoopButton.setAttribute("aria-pressed", String(videoLoop));
-  skipEffectsButton.classList.toggle("hidden", !isSlides || isVideo || Boolean(pdfDoc) || hdSlideUrls.length > 0 || animationStep >= effectCount);
+  skipEffectsButton.classList.toggle("hidden", !isSlides || isVideo || Boolean(pdfDoc) || animationStep >= effectCount);
   syncWingTitleScreens();
   syncRemoteState();
 }
@@ -454,14 +459,17 @@ function findNextVisibleSlide(fromIndex, direction) {
   return -1;
 }
 
-function renderHdSlide(index) {
-  const url = hdSlideUrls[index];
+function renderHdSlide(index, step = animationStep, playTransition = true) {
+  const stepUrls = hdSlideSteps[index];
+  const url = Array.isArray(stepUrls) && stepUrls.length > 1
+    ? (stepUrls[Math.max(0, Math.min(step, stepUrls.length - 1))] || hdSlideUrls[index])
+    : hdSlideUrls[index];
   if (!url) return;
   let stageBox = pptxContainer.querySelector(".hd-slide-stage");
   let img = stageBox?.querySelector(".hd-slide-img");
   if (!stageBox || !img) {
     stageBox = document.createElement("div");
-    stageBox.className = "hd-slide-stage";
+    stageBox.className = "hd-slide-stage pptx-preview-slide-wrapper-0";
     img = document.createElement("img");
     img.className = "hd-slide-img";
     stageBox.append(img);
@@ -470,6 +478,14 @@ function renderHdSlide(index) {
   img.style.objectFit = aspectRatioSelect.value === "4:3-squeeze" ? "fill" : "contain";
   img.src = url;
   img.alt = `Slide ${index + 1}`;
+  if (playTransition) {
+    img.classList.remove("is-step-fade");
+    playSlideTransition(pptxContainer, 0, slideTransitions[index] ?? null);
+  } else {
+    img.classList.remove("is-step-fade");
+    void img.offsetWidth;
+    img.classList.add("is-step-fade");
+  }
 }
 
 function jumpToSlide(targetIndex) {
@@ -508,8 +524,13 @@ function nextPresentationStep() {
   if (!slideCount) return;
   const currentAnimations = slideAnimations[slideIndex] ?? [];
   if (animationStep < currentAnimations.length) {
-    applySlideAnimation(pptxContainer, currentAnimations, animationStep);
-    animationStep += 1;
+    if (hdSlideUrls.length > 0) {
+      animationStep += 1;
+      renderHdSlide(slideIndex, animationStep, false);
+    } else {
+      applySlideAnimation(pptxContainer, currentAnimations, animationStep);
+      animationStep += 1;
+    }
     updateSlideControls();
     sendToProjector({ type: "animation-step", index: slideIndex, step: animationStep });
     return;
@@ -518,11 +539,15 @@ function nextPresentationStep() {
 }
 
 function skipSlideEffects() {
-  if (!slideCount || hdSlideUrls.length > 0) return;
+  if (!slideCount) return;
   const currentAnimations = slideAnimations[slideIndex] ?? [];
   if (animationStep >= currentAnimations.length) return;
   animationStep = currentAnimations.length;
-  restoreSlideAnimationProgress(pptxContainer, slideIndex, currentAnimations, animationStep);
+  if (hdSlideUrls.length > 0) {
+    renderHdSlide(slideIndex, animationStep, false);
+  } else {
+    restoreSlideAnimationProgress(pptxContainer, slideIndex, currentAnimations, animationStep);
+  }
   updateSlideControls();
   sendToProjector({ type: "animation-step", index: slideIndex, step: animationStep });
 }
@@ -533,8 +558,12 @@ function previousPresentationStep() {
   if (!slideCount) return;
   if (animationStep > 0) {
     animationStep -= 1;
-    const currentAnimations = slideAnimations[slideIndex] ?? [];
-    restoreSlideAnimationProgress(pptxContainer, slideIndex, currentAnimations, animationStep);
+    if (hdSlideUrls.length > 0) {
+      renderHdSlide(slideIndex, animationStep, false);
+    } else {
+      const currentAnimations = slideAnimations[slideIndex] ?? [];
+      restoreSlideAnimationProgress(pptxContainer, slideIndex, currentAnimations, animationStep);
+    }
     updateSlideControls();
     sendToProjector({ type: "animation-step", index: slideIndex, step: animationStep });
     return;
@@ -691,8 +720,9 @@ async function openPowerPoint(file, generation) {
     if (cached.engine === "powerpoint") {
       hdDeckMeta = cached.hdDeckMeta;
       hdSlideUrls = cached.hdDeckMeta.slides;
-      slideTransitions = [];
-      slideAnimations = [];
+      hdSlideSteps = Array.isArray(cached.hdDeckMeta.slideSteps) ? cached.hdDeckMeta.slideSteps : [];
+      slideTransitions = Array.isArray(cached.hdDeckMeta.transitions) ? cached.hdDeckMeta.transitions : [];
+      slideAnimations = hdSlideSteps.map((urls) => (urls.length > 1 ? new Array(urls.length - 1).fill({ hd: true }) : []));
       hiddenSlides = cached.hiddenSlides ?? new Set();
       applyStageAspectRatio(cached.stageRatio);
       slideCount = cached.slideCount;
@@ -753,8 +783,9 @@ async function openPowerPoint(file, generation) {
           if (data?.ok && Array.isArray(data.slides) && data.slides.length > 0) {
             hdDeckMeta = data;
             hdSlideUrls = data.slides;
-            slideTransitions = [];
-            slideAnimations = [];
+            hdSlideSteps = Array.isArray(data.slideSteps) ? data.slideSteps : [];
+            slideTransitions = Array.isArray(data.transitions) ? data.transitions : [];
+            slideAnimations = hdSlideSteps.map((urls) => (urls.length > 1 ? new Array(urls.length - 1).fill({ hd: true }) : []));
             hiddenSlides = new Set();
             const naturalRatio = data.width / data.height;
             applyStageAspectRatio(naturalRatio);

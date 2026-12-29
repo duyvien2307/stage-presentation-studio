@@ -42,6 +42,7 @@ let previewer = null;
 let mediaUrl = null;
 let currentKind = null;
 let hdSlides = [];
+let hdSlideSteps = [];
 let pdfDoc = null;
 let pdfRenderTask = null;
 let renderGeneration = 0;
@@ -156,6 +157,7 @@ function clearMedia() {
   errorMessage.classList.add("hidden");
   currentKind = null;
   hdSlides = [];
+  hdSlideSteps = [];
   currentSlide = 0;
   animationStep = 0;
   slideTransitions = [];
@@ -320,14 +322,17 @@ function fitPreviewerToViewport(activePreviewer) {
   activePreviewer.renderSingleSlide(currentSlide);
 }
 
-function renderHdSlide(index) {
-  const url = hdSlides[index];
+function renderHdSlide(index, step = animationStep, playTransition = true) {
+  const stepUrls = hdSlideSteps[index];
+  const url = Array.isArray(stepUrls) && stepUrls.length > 1
+    ? (stepUrls[Math.max(0, Math.min(step, stepUrls.length - 1))] || hdSlides[index])
+    : hdSlides[index];
   if (!url) return;
   let stageBox = pptxContainer.querySelector(".hd-slide-stage");
   let img = stageBox?.querySelector(".hd-slide-img");
   if (!stageBox || !img) {
     stageBox = document.createElement("div");
-    stageBox.className = "hd-slide-stage";
+    stageBox.className = "hd-slide-stage pptx-preview-slide-wrapper-0";
     img = document.createElement("img");
     img.className = "hd-slide-img";
     stageBox.append(img);
@@ -336,6 +341,14 @@ function renderHdSlide(index) {
   img.style.objectFit = aspectMode === "4:3-squeeze" ? "fill" : "contain";
   img.src = url;
   img.alt = `Slide ${index + 1}`;
+  if (playTransition) {
+    img.classList.remove("is-step-fade");
+    playSlideTransition(pptxContainer, 0, slideTransitions[index] ?? null);
+  } else {
+    img.classList.remove("is-step-fade");
+    void img.offsetWidth;
+    img.classList.add("is-step-fade");
+  }
 }
 
 async function renderPdfPage(pageIndex, generation = renderGeneration) {
@@ -384,9 +397,10 @@ async function showContent(message) {
     hdSlides[0] === message.slides?.[0]
   ) {
     currentSlide = message.slideIndex ?? 0;
+    animationStep = message.animationStep ?? 0;
     aspectMode = message.aspectMode ?? aspectMode;
     fitStage((message.width || 16) / (message.height || 9));
-    renderHdSlide(currentSlide);
+    renderHdSlide(currentSlide, animationStep, true);
     return;
   }
   const generation = ++renderGeneration;
@@ -486,11 +500,12 @@ async function showContent(message) {
     video.removeAttribute("src");
     video.load();
     hdSlides = Array.isArray(message.slides) ? message.slides : [];
-    slideTransitions = [];
+    hdSlideSteps = Array.isArray(message.slideSteps) ? message.slideSteps : [];
+    slideTransitions = Array.isArray(message.transitions) ? message.transitions : [];
     slideAnimations = [];
     pptxViewport.classList.remove("hidden");
     fitStage((message.width || 16) / (message.height || 9));
-    renderHdSlide(currentSlide);
+    renderHdSlide(currentSlide, animationStep, true);
     statusText.textContent = "CONNECTED TO PRESENTER";
     return;
   }
@@ -547,7 +562,11 @@ function handleMessage({ data }) {
     renderPdfPage(currentSlide);
   } else if (data?.type === "slide" && currentKind === "pptx-hd") {
     currentSlide = Math.max(0, Math.min(hdSlides.length - 1, data.index));
-    renderHdSlide(currentSlide);
+    animationStep = data.animationStep ?? 0;
+    renderHdSlide(currentSlide, animationStep, true);
+  } else if (data?.type === "animation-step" && currentKind === "pptx-hd" && data.index === currentSlide) {
+    animationStep = data.step ?? 0;
+    renderHdSlide(currentSlide, animationStep, false);
   } else if (data?.type === "slide" && currentKind === "pptx" && previewer) {
     currentSlide = Math.max(0, Math.min(previewer.slideCount - 1, data.index));
     animationStep = data.animationStep ?? 0;

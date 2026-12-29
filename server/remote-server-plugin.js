@@ -55,21 +55,53 @@ function sendSse(res, event, data) {
   res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
 }
 
-function readRawBody(req, maxBytes = 512 * 1024 * 1024) {
+function streamRequestToTempAndHash(req, maxBytes = 4 * 1024 * 1024 * 1024) {
   return new Promise((resolve, reject) => {
-    const chunks = [];
+    fs.mkdirSync(pptxCacheRoot, { recursive: true });
+    const tempPath = path.join(pptxCacheRoot, `_upload-${crypto.randomUUID()}.pptx`);
+    const writeStream = fs.createWriteStream(tempPath);
+    const hasher = crypto.createHash("sha1");
     let total = 0;
+    let settled = false;
+
+    const fail = (err) => {
+      if (settled) return;
+      settled = true;
+      req.unpipe?.(writeStream);
+      writeStream.destroy();
+      try { fs.rmSync(tempPath, { force: true }); } catch {}
+      reject(err);
+    };
+
     req.on("data", (chunk) => {
+      if (settled) return;
       total += chunk.length;
       if (total > maxBytes) {
-        reject(new Error("File too large"));
         req.destroy();
+        fail(new Error("File too large (max 4 GB)"));
         return;
       }
-      chunks.push(chunk);
+      hasher.update(chunk);
+      if (!writeStream.write(chunk)) {
+        req.pause();
+      }
     });
-    req.on("end", () => resolve(Buffer.concat(chunks)));
-    req.on("error", reject);
+
+    writeStream.on("drain", () => {
+      if (!settled) req.resume();
+    });
+
+    req.on("end", () => {
+      if (settled) return;
+      writeStream.end(() => {
+        if (settled) return;
+        settled = true;
+        resolve({ tempPath, hash: hasher.digest("hex").slice(0, 16) });
+      });
+    });
+
+    req.on("error", fail);
+    writeStream.on("error", fail);
   });
 }
 
@@ -159,12 +191,19 @@ function createRemoteMiddleware() {
         const parts = url.pathname.replace("/api/pptx/slide/", "").split("/");
         const deckId = parts[0]?.replace(/[^a-zA-Z0-9_-]/g, "");
         const slideNum = Number(parts[1]);
-        if (!deckId || !Number.isInteger(slideNum) || slideNum < 1) {
+        const stepNum = parts[2] !== undefined ? Number(parts[2]) : null;
+        if (
+          !deckId ||
+          !Number.isInteger(slideNum) ||
+          slideNum < 1 ||
+          (stepNum !== null && (!Number.isInteger(stepNum) || stepNum < 0))
+        ) {
           res.statusCode = 400;
           res.end("Invalid slide request");
           return;
         }
-        const imgPath = path.join(pptxCacheRoot, deckId, `slide-${slideNum}.png`);
+        const fileName = stepNum !== null ? `slide-${slideNum}-step-${stepNum}.png` : `slide-${slideNum}.png`;
+        const imgPath = path.join(pptxCacheRoot, deckId, fileName);
         if (!fs.existsSync(imgPath)) {
           res.statusCode = 404;
           res.end("Slide not found");
@@ -184,23 +223,29 @@ function createRemoteMiddleware() {
           return;
         }
         try {
-          const buffer = await readRawBody(req);
-          const hash = crypto.createHash("sha1").update(buffer).digest("hex").slice(0, 16);
+          const { tempPath, hash } = await streamRequestToTempAndHash(req);
           const outDir = path.join(pptxCacheRoot, hash);
           const metaPath = path.join(outDir, "meta.json");
-          let meta;
-          if (fs.existsSync(metaPath)) {
-            meta = JSON.parse(fs.readFileSync(metaPath, "utf8"));
+          const pptxPath = path.join(outDir, "deck.pptx");
+          let meta = fs.existsSync(metaPath) ? JSON.parse(fs.readFileSync(metaPath, "utf8")) : null;
+          if (meta && Array.isArray(meta.transitions) && Array.isArray(meta.steps)) {
+            try { fs.rmSync(tempPath, { force: true }); } catch {}
           } else {
             fs.mkdirSync(outDir, { recursive: true });
-            const pptxPath = path.join(outDir, "deck.pptx");
-            fs.writeFileSync(pptxPath, buffer);
+            fs.renameSync(tempPath, pptxPath);
             meta = await runPowerPointExport(pptxPath, outDir);
             fs.writeFileSync(metaPath, JSON.stringify(meta));
           }
           const slides = Array.from({ length: meta.count }, (_, idx) => `/api/pptx/slide/${hash}/${idx + 1}`);
+          const slideSteps = Array.isArray(meta.steps)
+            ? meta.steps.map((count, idx) =>
+                count > 0
+                  ? Array.from({ length: count + 1 }, (_, stepIdx) => `/api/pptx/slide/${hash}/${idx + 1}/${stepIdx}`)
+                  : []
+              )
+            : [];
           res.setHeader("Content-Type", "application/json");
-          res.end(JSON.stringify({ ok: true, deckId: hash, ...meta, slides }));
+          res.end(JSON.stringify({ ok: true, deckId: hash, ...meta, slides, slideSteps }));
         } catch (error) {
           console.error("[pptx-hd] render failed:", error);
           res.statusCode = 500;
