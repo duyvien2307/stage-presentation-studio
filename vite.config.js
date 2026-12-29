@@ -1,6 +1,6 @@
 import { defineConfig } from "vite";
 import { fileURLToPath } from "node:url";
-import { remoteControlPlugin } from "./remote-server-plugin.js";
+import { remoteControlPlugin } from "./server/remote-server-plugin.js";
 
 export default defineConfig({
   plugins: [remoteControlPlugin()],

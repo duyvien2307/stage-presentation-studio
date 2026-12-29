@@ -5,10 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#11111a">
   <link rel="icon" href="/brand-logo.jpg">
-  <link rel="stylesheet" href="/transitions.css">
-  <link rel="stylesheet" href="/object-animations.css">
+  <link rel="stylesheet" href="/src/effects/transitions.css">
+  <link rel="stylesheet" href="/src/effects/object-animations.css">
   <title>Stage — Presentation studio</title>
-  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="/src/presenter/styles.css">
 </head>
 <body>
   <div class="app-shell">
@@ -44,8 +44,14 @@
               <span aria-hidden="true">⌖</span> Phone remote
               <span class="remote-badge hidden" id="remote-badge">0</span>
             </button>
-            <button class="projector-button" id="projector-button" type="button">
-              <span aria-hidden="true">▣</span> Projector view
+            <button class="projector-button" id="wing-left-button" type="button" title="Open Left Wing display">
+              <span aria-hidden="true">◧</span> Left wing
+            </button>
+            <button class="projector-button" id="projector-button" type="button" title="Open Main Projector display">
+              <span aria-hidden="true">▣</span> Main screen
+            </button>
+            <button class="projector-button" id="wing-right-button" type="button" title="Open Right Wing display">
+              <span aria-hidden="true">◨</span> Right wing
             </button>
             <button class="present-button" id="present-button" type="button">
               <span aria-hidden="true">▶</span> Present
@@ -84,6 +90,7 @@
               <button class="icon-button" id="previous-slide" type="button" aria-label="Previous slide" disabled>←</button>
               <span id="slide-counter">— / —</span>
               <button class="icon-button" id="next-slide" type="button" aria-label="Next slide" disabled>→</button>
+              <button class="queue-nav-btn hidden" id="skip-effects" type="button" title="Skip remaining effects and show full slide">Skip effects ⏭</button>
             </div>
             <div class="stage-tools">
               <span class="keyboard-hint"><kbd>←</kbd><kbd>→</kbd> navigate · effects</span>
@@ -201,13 +208,77 @@
             <div><span class="section-number">03</span><h3>Presentation</h3></div>
           </div>
           <div class="setting-row">
+            <label for="render-engine-select"><strong>Slide quality</strong><small>PowerPoint HD = 100% accurate</small></label>
+            <select id="render-engine-select" class="interval-select">
+              <option value="powerpoint" selected>PowerPoint HD (100%)</option>
+              <option value="web">Web Preview (Effects)</option>
+            </select>
+          </div>
+          <div class="setting-row">
             <label for="aspect-ratio-select"><strong>Screen aspect</strong><small>Match your projector or display</small></label>
             <select id="aspect-ratio-select" class="interval-select">
               <option value="auto" selected>Auto</option>
-              <option value="16:9">16:9 Widescreen</option>
-              <option value="4:3">4:3 Standard</option>
+              <option value="16:9">16:9 (Widescreen / HDTV)</option>
+              <option value="4:3">4:3 (Standard)</option>
               <option value="4:3-squeeze">4:3 Squeeze (Horizontal)</option>
+              <option value="16:10">16:10 (WUXGA / WXGA)</option>
+              <option value="1:1">1:1 (Vuông)</option>
+              <option value="21:9">21:9 (Ultrawide LED)</option>
+              <option value="2.35:1">2.35:1 (CinemaScope)</option>
+              <option value="9:16">9:16 (Dọc · Cánh gà)</option>
+              <option value="3:4">3:4 (Dọc)</option>
+              <option value="2:3">2:3 (Dọc)</option>
+              <option value="1:2">1:2 (Dọc · LED đứng)</option>
             </select>
+          </div>
+          <div class="setting-row">
+            <label for="wing-aspect-select"><strong>Wing aspect</strong><small>Left &amp; right wing screens</small></label>
+            <select id="wing-aspect-select" class="interval-select">
+              <option value="9:16" selected>9:16 (Dọc · Cánh gà)</option>
+              <option value="3:4">3:4 (Dọc)</option>
+              <option value="2:3">2:3 (Dọc)</option>
+              <option value="1:2">1:2 (Dọc · LED đứng)</option>
+              <option value="1:1">1:1 (Vuông)</option>
+              <option value="16:9">16:9 (Widescreen)</option>
+              <option value="4:3">4:3 (Standard)</option>
+              <option value="auto">Auto</option>
+            </select>
+          </div>
+          <div class="setting-row">
+            <label for="wing-left-mode"><strong>Left wing</strong><small>Content for left screen</small></label>
+            <select id="wing-left-mode" class="interval-select">
+              <option value="mirror" selected>Mirror main</option>
+              <option value="brand">Brand logo</option>
+              <option value="custom">Custom file…</option>
+            </select>
+            <input id="wing-left-file" class="visually-hidden" type="file" accept=".pptx,video/mp4,.mp4,image/*">
+          </div>
+          <div class="setting-row">
+            <label for="wing-right-mode"><strong>Right wing</strong><small>Content for right screen</small></label>
+            <select id="wing-right-mode" class="interval-select">
+              <option value="mirror" selected>Mirror main</option>
+              <option value="brand">Brand logo</option>
+              <option value="custom">Custom file…</option>
+            </select>
+            <input id="wing-right-file" class="visually-hidden" type="file" accept=".pptx,video/mp4,.mp4,image/*">
+          </div>
+          <div class="setting-row">
+            <span><strong>Display routing</strong><small id="display-routing-status">Manual window placement</small></span>
+            <button class="queue-nav-btn" id="detect-screens-btn" type="button">Detect displays</button>
+          </div>
+          <div class="display-routing-list hidden" id="display-routing-list">
+            <div class="setting-row">
+              <label for="screen-target-left">Left wing display</label>
+              <select id="screen-target-left" class="interval-select"></select>
+            </div>
+            <div class="setting-row">
+              <label for="screen-target-main">Main display</label>
+              <select id="screen-target-main" class="interval-select"></select>
+            </div>
+            <div class="setting-row">
+              <label for="screen-target-right">Right wing display</label>
+              <select id="screen-target-right" class="interval-select"></select>
+            </div>
           </div>
           <div class="setting-row">
             <span><strong>Autoplay slides</strong><small>Move through slides automatically</small></span>
@@ -260,6 +331,6 @@
       <p class="remote-modal-note">Connect your phone to the same Wi-Fi network, then scan the QR code with your camera.</p>
     </div>
   </div>
-  <script type="module" src="/app.js"></script>
+  <script type="module" src="/src/presenter/app.js"></script>
 </body>
 </html>

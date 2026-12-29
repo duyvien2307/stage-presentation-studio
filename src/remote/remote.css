@@ -198,7 +198,7 @@ html, body {
 
 .quick-actions {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(2, 1fr);
   gap: 8px;
 }
 
@@ -237,6 +237,73 @@ html, body {
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+
+.remote-card {
+  background: #181722;
+  border: 1px solid #2d2b3a;
+  border-radius: 12px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.remote-card.hidden {
+  display: none;
+}
+
+.remote-screens-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+}
+
+.screen-chip-btn {
+  border: 1px solid #353244;
+  border-radius: 8px;
+  background: #1f1d2a;
+  color: #dfd9ee;
+  padding: 7px 4px;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.screen-chip-btn.is-open {
+  border-color: #34d399;
+  background: #182b24;
+  color: #d8f8eb;
+}
+
+.screen-chip-btn.is-primary {
+  background: #b89bff;
+  border-color: #c9b3ff;
+  color: #15111e;
+}
+
+.remote-select-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.remote-select-field {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 10px;
+  color: #938da4;
+}
+
+.remote-select-field select {
+  width: 100%;
+  border: 1px solid #322f40;
+  border-radius: 7px;
+  background: #121119;
+  color: #e6e2f2;
+  padding: 6px 8px;
+  font-size: 11px;
 }
 
 .remote-queue-head {

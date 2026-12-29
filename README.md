@@ -29,6 +29,27 @@ npm run preview
 - **Wireless presenter clicker support:** Supports `PageDown`/`PageUp`, arrow keys, `Enter`/`Space`/`Backspace`, `F5`/`Esc` (fullscreen), and `.`/`B` (blackout screen)—even when the Projector window has focus. During `.mp4` playback, clicker buttons toggle Play/Pause.
 - **Local audio & smooth fade:** Connect an audio folder (**Connect audio folder**) or pick a local audio file (**Add your own audio**), with a **Fade** button (1.5s fade-out) and automatic fade-out when an `.mp4` video starts playing.
 
+## Project structure
+
+```text
+├── README.md
+├── index.html                  # Main presenter studio entry
+├── projection.html             # Main & wing projector display entry
+├── remote.html                 # Phone / tablet QR remote entry
+├── vite.config.js              # Vite configuration & multi-page inputs
+├── package.json
+├── public/
+│   └── brand-logo.jpg          # Brand logo & favicon
+├── server/
+│   ├── remote-server-plugin.js # LAN SSE/HTTP remote relay & PowerPoint HD API
+│   └── render-pptx.ps1         # Windows PowerPoint COM slide exporter
+└── src/
+    ├── presenter/              # Main studio UI & controls (app.js, styles.css)
+    ├── projector/              # Main & wing display renderer (projection.js, projection.css)
+    ├── remote/                 # Mobile remote controller (remote.js, remote.css)
+    └── effects/                # PPTX slide transitions & object animations
+```
+
 ## Privacy
 
 All slides, videos, and audio files stay on your device and are read locally in the browser without uploading to external servers. Folder access (`showDirectoryPicker`) requires a recent version of Google Chrome or Microsoft Edge.

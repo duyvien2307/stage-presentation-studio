@@ -1,18 +1,26 @@
-import { playSlideTransition, readSlideTransition } from "./presentation-effects.js";
+import { playSlideTransition, readSlideTransition } from "../effects/presentation-effects.js";
 import {
   applySlideAnimation,
   readSlideAnimationsForSlide,
   resetSlideAnimations,
   restoreSlideAnimationProgress
-} from "./slide-animations.js";
+} from "../effects/slide-animations.js";
 
 const query = new URLSearchParams(location.search);
 const channelId = query.get("channel");
+const screenRole = query.get("role") || "main";
+const ROLE_TITLES = {
+  main: "Stage — Main Projector",
+  left: "Stage — Left Wing",
+  right: "Stage — Right Wing"
+};
+document.title = ROLE_TITLES[screenRole] || "Stage — Projector";
 const stage = document.querySelector("#projection-stage");
 const waiting = document.querySelector("#projection-waiting");
 const pptxViewport = document.querySelector("#projection-pptx");
 const pptxContainer = document.querySelector("#projection-pptx-container");
 const video = document.querySelector("#projection-video");
+const projectionImage = document.querySelector("#projection-image");
 const errorMessage = document.querySelector("#projection-error");
 const statusText = document.querySelector("#projection-status-text");
 const notice = document.querySelector("#projection-notice");
@@ -22,6 +30,7 @@ let channel = null;
 let previewer = null;
 let mediaUrl = null;
 let currentKind = null;
+let hdSlides = [];
 let renderGeneration = 0;
 let slideTransitions = [];
 let slideAnimations = [];
@@ -88,9 +97,23 @@ function notifyPresenterOffline() {
   noticeTimer = setTimeout(() => notice.classList.remove("visible"), 3500);
 }
 
+const ASPECT_PRESETS = {
+  "16:9": 16 / 9,
+  "4:3": 4 / 3,
+  "4:3-squeeze": 4 / 3,
+  "16:10": 16 / 10,
+  "1:1": 1,
+  "21:9": 21 / 9,
+  "2.35:1": 2.35,
+  "9:16": 9 / 16,
+  "3:4": 3 / 4,
+  "2:3": 2 / 3,
+  "1:2": 1 / 2
+};
+
 function fitStage(ratio = 16 / 9) {
   naturalStageRatio = ratio > 0 ? ratio : 16 / 9;
-  stageRatio = (aspectMode === "4:3" || aspectMode === "4:3-squeeze") ? 4 / 3 : aspectMode === "16:9" ? 16 / 9 : naturalStageRatio;
+  stageRatio = ASPECT_PRESETS[aspectMode] ?? naturalStageRatio;
   video.style.objectFit = aspectMode === "4:3-squeeze" ? "fill" : "";
   const availableHeight = document.fullscreenElement ? window.innerHeight : Math.max(180, window.innerHeight - 43);
   stage.style.width = `${Math.min(window.innerWidth, availableHeight * stageRatio)}px`;
@@ -103,12 +126,16 @@ function clearMedia() {
   video.pause();
   video.removeAttribute("src");
   video.load();
+  projectionImage.removeAttribute("src");
+  projectionImage.classList.add("hidden");
+  projectionImage.classList.remove("is-brand");
   pptxContainer.replaceChildren();
   waiting.classList.remove("hidden");
   pptxViewport.classList.add("hidden");
   video.classList.add("hidden");
   errorMessage.classList.add("hidden");
   currentKind = null;
+  hdSlides = [];
   currentSlide = 0;
   animationStep = 0;
   slideTransitions = [];
@@ -245,7 +272,7 @@ function fitCurrentSlide() {
     slide.style.transformOrigin = "center center";
     slide.style.transform = `translateX(-50%) scaleX(${scaleX})`;
   } else {
-    slide.style.left = "";
+    slide.style.left = `${Math.max(0, Math.round((rendererWrapper.clientWidth - slide.offsetWidth) / 2))}px`;
     slide.style.transformOrigin = "";
     slide.style.transform = "";
   }
@@ -273,18 +300,98 @@ function fitPreviewerToViewport(activePreviewer) {
   activePreviewer.renderSingleSlide(currentSlide);
 }
 
+function renderHdSlide(index) {
+  const url = hdSlides[index];
+  if (!url) return;
+  let stageBox = pptxContainer.querySelector(".hd-slide-stage");
+  let img = stageBox?.querySelector(".hd-slide-img");
+  if (!stageBox || !img) {
+    stageBox = document.createElement("div");
+    stageBox.className = "hd-slide-stage";
+    img = document.createElement("img");
+    img.className = "hd-slide-img";
+    stageBox.append(img);
+    pptxContainer.replaceChildren(stageBox);
+  }
+  img.style.objectFit = aspectMode === "4:3-squeeze" ? "fill" : "contain";
+  img.src = url;
+  img.alt = `Slide ${index + 1}`;
+}
+
 async function showContent(message) {
+  if (
+    message.kind === "pptx-hd" &&
+    currentKind === "pptx-hd" &&
+    hdSlides.length > 0 &&
+    hdSlides[0] === message.slides?.[0]
+  ) {
+    currentSlide = message.slideIndex ?? 0;
+    aspectMode = message.aspectMode ?? aspectMode;
+    fitStage((message.width || 16) / (message.height || 9));
+    renderHdSlide(currentSlide);
+    return;
+  }
   const generation = ++renderGeneration;
   detachActivePreviewer();
   video.pause();
   if (mediaUrl) URL.revokeObjectURL(mediaUrl);
-  mediaUrl = URL.createObjectURL(message.file);
+  mediaUrl = null;
   currentKind = message.kind;
   aspectMode = message.aspectMode ?? aspectMode;
   currentSlide = message.slideIndex ?? 0;
   animationStep = message.animationStep ?? 0;
   waiting.classList.add("hidden");
   errorMessage.classList.add("hidden");
+  if (message.kind === "brand") {
+    pptxViewport.classList.add("hidden");
+    video.classList.add("hidden");
+    video.removeAttribute("src");
+    video.load();
+    hdSlides = [];
+    projectionImage.classList.remove("hidden");
+    projectionImage.classList.add("is-brand");
+    projectionImage.src = "/brand-logo.jpg";
+    fitStage(1);
+    statusText.textContent = "CONNECTED TO PRESENTER";
+    return;
+  }
+  if (message.kind === "image") {
+    pptxViewport.classList.add("hidden");
+    video.classList.add("hidden");
+    video.removeAttribute("src");
+    video.load();
+    hdSlides = [];
+    mediaUrl = URL.createObjectURL(message.file);
+    projectionImage.classList.remove("hidden", "is-brand");
+    projectionImage.src = mediaUrl;
+    projectionImage.addEventListener("load", () => {
+      if (generation !== renderGeneration) return;
+      if (projectionImage.naturalWidth && projectionImage.naturalHeight) {
+        fitStage(projectionImage.naturalWidth / projectionImage.naturalHeight);
+      }
+    }, { once: true });
+    fitStage(16 / 9);
+    statusText.textContent = "CONNECTED TO PRESENTER";
+    return;
+  }
+  projectionImage.removeAttribute("src");
+  projectionImage.classList.add("hidden");
+  projectionImage.classList.remove("is-brand");
+  if (message.kind === "pptx-hd") {
+    video.classList.add("hidden");
+    video.removeAttribute("src");
+    video.load();
+    hdSlides = Array.isArray(message.slides) ? message.slides : [];
+    slideTransitions = [];
+    slideAnimations = [];
+    pptxViewport.classList.remove("hidden");
+    fitStage((message.width || 16) / (message.height || 9));
+    renderHdSlide(currentSlide);
+    statusText.textContent = "CONNECTED TO PRESENTER";
+    return;
+  }
+  hdSlides = [];
+  mediaUrl = URL.createObjectURL(message.file);
   if (message.kind === "pptx") {
     video.classList.add("hidden");
     video.removeAttribute("src");
@@ -325,9 +432,14 @@ function syncVideo(message) {
 
 function handleMessage({ data }) {
   if (data?.type === "content") {
+    send({ type: "content-ack" });
     showContent(data);
   } else if (data?.type === "reset") {
+    send({ type: "content-ack" });
     clearMedia();
+  } else if (data?.type === "slide" && currentKind === "pptx-hd") {
+    currentSlide = Math.max(0, Math.min(hdSlides.length - 1, data.index));
+    renderHdSlide(currentSlide);
   } else if (data?.type === "slide" && currentKind === "pptx" && previewer) {
     currentSlide = Math.max(0, Math.min(previewer.slideCount - 1, data.index));
     animationStep = data.animationStep ?? 0;
@@ -347,12 +459,12 @@ function handleMessage({ data }) {
     animationStep = nextStep;
   } else if (data?.type === "video-sync") {
     syncVideo(data);
-  } else if (data?.type === "blackout") {
-    stage.classList.toggle("is-blackout", Boolean(data.active));
   } else if (data?.type === "aspect-ratio") {
     aspectMode = data.mode ?? "auto";
     fitStage(naturalStageRatio);
-    if (previewer) {
+    if (currentKind === "pptx-hd") {
+      renderHdSlide(currentSlide);
+    } else if (previewer) {
       requestAnimationFrame(() => {
         fitPreviewerToViewport(previewer);
         restoreSlideAnimationProgress(pptxContainer, currentSlide, slideAnimations[currentSlide] ?? [], animationStep);
@@ -392,19 +504,3 @@ window.addEventListener("pagehide", () => {
 
 fitStage();
 updateFullscreenButton();
-
-document.addEventListener("keydown", (event) => {
-  if (event.key === "PageDown" || event.key === "ArrowRight" || event.key === "ArrowDown" || event.key === "Enter") {
-    event.preventDefault();
-    send({ type: "projector-key", action: "next" });
-  } else if (event.key === "PageUp" || event.key === "ArrowLeft" || event.key === "ArrowUp" || event.key === "Backspace") {
-    event.preventDefault();
-    send({ type: "projector-key", action: "prev" });
-  } else if (event.key === " ") {
-    event.preventDefault();
-    send({ type: "projector-key", action: currentKind === "mp4" ? "toggle-video" : "next" });
-  } else if (event.key === "." || event.key === "b" || event.key === "B") {
-    event.preventDefault();
-    send({ type: "projector-key", action: "blackout" });
-  }
-});

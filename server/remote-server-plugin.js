@@ -1,4 +1,13 @@
 import os from "node:os";
+import fs from "node:fs";
+import path from "node:path";
+import crypto from "node:crypto";
+import { spawn } from "node:child_process";
+import { fileURLToPath } from "node:url";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const pptxCacheRoot = path.join(os.tmpdir(), "stage-pptx-hd-cache");
+const renderScriptPath = path.join(__dirname, "render-pptx.ps1");
 
 function getLanIPv4Addresses() {
   const interfaces = os.networkInterfaces();
@@ -46,6 +55,57 @@ function sendSse(res, event, data) {
   res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
 }
 
+function readRawBody(req, maxBytes = 512 * 1024 * 1024) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    let total = 0;
+    req.on("data", (chunk) => {
+      total += chunk.length;
+      if (total > maxBytes) {
+        reject(new Error("File too large"));
+        req.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on("end", () => resolve(Buffer.concat(chunks)));
+    req.on("error", reject);
+  });
+}
+
+function runPowerPointExport(inputPath, outDir) {
+  return new Promise((resolve, reject) => {
+    const child = spawn("powershell.exe", [
+      "-NoProfile",
+      "-ExecutionPolicy",
+      "Bypass",
+      "-File",
+      renderScriptPath,
+      "-InputPath",
+      inputPath,
+      "-OutDir",
+      outDir
+    ], { windowsHide: true });
+
+    let stdout = "";
+    let stderr = "";
+    child.stdout.on("data", (d) => { stdout += d.toString(); });
+    child.stderr.on("data", (d) => { stderr += d.toString(); });
+    child.on("error", reject);
+    child.on("close", (code) => {
+      if (code !== 0) {
+        return reject(new Error(stderr || `PowerPoint export exited with ${code}`));
+      }
+      try {
+        const lines = stdout.trim().split(/\r?\n/);
+        resolve(JSON.parse(lines[lines.length - 1]));
+      } catch (err) {
+        reject(new Error(`Invalid export output: ${err.message}`));
+      }
+    });
+  });
+}
+
 function createRemoteMiddleware() {
   const sessions = new Map();
 
@@ -63,6 +123,16 @@ function createRemoteMiddleware() {
           effectCount: 0,
           autoplay: false,
           musicPlaying: false,
+          musicMuted: false,
+          activeAudioName: "",
+          audioTracks: [],
+          aspectMode: "auto",
+          wingAspectMode: "9:16",
+          screens: {
+            main: { open: false },
+            left: { open: false, mode: "mirror" },
+            right: { open: false, mode: "mirror" }
+          },
           hasContent: false,
           activeQueueIndex: -1,
           queue: []
@@ -78,6 +148,69 @@ function createRemoteMiddleware() {
   }
 
   return async (req, res, next) => {
+    if (req.url?.startsWith("/api/pptx/")) {
+      const url = new URL(req.url, `http://${req.headers.host || "localhost"}`);
+
+      if (req.method === "GET" && url.pathname.startsWith("/api/pptx/slide/")) {
+        const parts = url.pathname.replace("/api/pptx/slide/", "").split("/");
+        const deckId = parts[0]?.replace(/[^a-zA-Z0-9_-]/g, "");
+        const slideNum = Number(parts[1]);
+        if (!deckId || !Number.isInteger(slideNum) || slideNum < 1) {
+          res.statusCode = 400;
+          res.end("Invalid slide request");
+          return;
+        }
+        const imgPath = path.join(pptxCacheRoot, deckId, `slide-${slideNum}.png`);
+        if (!fs.existsSync(imgPath)) {
+          res.statusCode = 404;
+          res.end("Slide not found");
+          return;
+        }
+        res.setHeader("Content-Type", "image/png");
+        res.setHeader("Cache-Control", "public, max-age=3600");
+        fs.createReadStream(imgPath).pipe(res);
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/pptx/render") {
+        if (process.platform !== "win32" || !fs.existsSync(renderScriptPath)) {
+          res.statusCode = 501;
+          res.setHeader("Content-Type", "application/json");
+          res.end(JSON.stringify({ ok: false, error: "PowerPoint desktop engine requires Windows." }));
+          return;
+        }
+        try {
+          const buffer = await readRawBody(req);
+          const hash = crypto.createHash("sha1").update(buffer).digest("hex").slice(0, 16);
+          const outDir = path.join(pptxCacheRoot, hash);
+          const metaPath = path.join(outDir, "meta.json");
+          let meta;
+          if (fs.existsSync(metaPath)) {
+            meta = JSON.parse(fs.readFileSync(metaPath, "utf8"));
+          } else {
+            fs.mkdirSync(outDir, { recursive: true });
+            const pptxPath = path.join(outDir, "deck.pptx");
+            fs.writeFileSync(pptxPath, buffer);
+            meta = await runPowerPointExport(pptxPath, outDir);
+            fs.writeFileSync(metaPath, JSON.stringify(meta));
+          }
+          const slides = Array.from({ length: meta.count }, (_, idx) => `/api/pptx/slide/${hash}/${idx + 1}`);
+          res.setHeader("Content-Type", "application/json");
+          res.end(JSON.stringify({ ok: true, deckId: hash, ...meta, slides }));
+        } catch (error) {
+          console.error("[pptx-hd] render failed:", error);
+          res.statusCode = 500;
+          res.setHeader("Content-Type", "application/json");
+          res.end(JSON.stringify({ ok: false, error: error.message }));
+        }
+        return;
+      }
+
+      res.statusCode = 404;
+      res.end("Not found");
+      return;
+    }
+
     if (!req.url?.startsWith("/api/remote/")) {
       return next();
     }

@@ -9,10 +9,25 @@ const effectsEl = document.querySelector("#remote-effects");
 const prevButton = document.querySelector("#remote-prev");
 const nextButton = document.querySelector("#remote-next");
 const firstButton = document.querySelector("#remote-first");
+const skipEffectsButton = document.querySelector("#remote-skip-effects");
 const autoplayButton = document.querySelector("#remote-autoplay");
 const autoplayLabel = document.querySelector("#remote-autoplay-label");
 const musicButton = document.querySelector("#remote-music");
 const musicLabel = document.querySelector("#remote-music-label");
+const fadeButton = document.querySelector("#remote-fade");
+const muteButton = document.querySelector("#remote-mute");
+const muteLabel = document.querySelector("#remote-mute-label");
+const screenLeftBtn = document.querySelector("#remote-screen-left");
+const screenMainBtn = document.querySelector("#remote-screen-main");
+const screenRightBtn = document.querySelector("#remote-screen-right");
+const presentAllBtn = document.querySelector("#remote-present-all");
+const wingLeftModeSelect = document.querySelector("#remote-wing-left-mode");
+const wingRightModeSelect = document.querySelector("#remote-wing-right-mode");
+const aspectMainSelect = document.querySelector("#remote-aspect-main");
+const aspectWingSelect = document.querySelector("#remote-aspect-wing");
+const audioWrapEl = document.querySelector("#remote-audio-wrap");
+const audioCountEl = document.querySelector("#remote-audio-count");
+const audioListEl = document.querySelector("#remote-audio-list");
 const hintEl = document.querySelector("#remote-hint");
 const queueCountEl = document.querySelector("#remote-queue-count");
 const queuePrevButton = document.querySelector("#remote-queue-prev");
@@ -64,6 +79,7 @@ function renderState(state) {
     prevButton.disabled = false;
     nextButton.disabled = false;
     firstButton.disabled = false;
+    skipEffectsButton.disabled = true;
     hintEl.textContent = "Tap Play video, or use -10s / +10s to seek.";
   } else {
     primaryLabelEl.textContent = "SLIDE";
@@ -75,6 +91,7 @@ function renderState(state) {
     prevButton.disabled = !hasSlides || (state.slideIndex <= 0 && state.animationStep <= 0);
     nextButton.disabled = !hasSlides || (state.slideIndex >= state.slideCount - 1 && state.animationStep >= state.effectCount);
     firstButton.disabled = !hasSlides || (state.slideIndex === 0 && state.animationStep === 0);
+    skipEffectsButton.disabled = !hasSlides || state.animationStep >= state.effectCount;
     hintEl.textContent = hasSlides
       ? "Tap Next to play each effect and advance slides."
       : "Open a .pptx presentation or .mp4 video on your computer.";
@@ -85,9 +102,53 @@ function renderState(state) {
 
   musicButton.classList.toggle("is-active", Boolean(state.musicPlaying));
   musicLabel.textContent = state.musicPlaying ? "Music: On" : "Music: Off";
+  fadeButton.disabled = !state.musicPlaying;
+  muteButton.classList.toggle("is-active", Boolean(state.musicMuted));
+  muteLabel.textContent = state.musicMuted ? "Muted" : "Mute: Off";
 
+  screenLeftBtn.classList.toggle("is-open", Boolean(state.screens?.left?.open));
+  screenMainBtn.classList.toggle("is-open", Boolean(state.screens?.main?.open));
+  screenRightBtn.classList.toggle("is-open", Boolean(state.screens?.right?.open));
+
+  if (state.screens?.left?.mode && state.screens.left.mode !== "custom") {
+    wingLeftModeSelect.value = state.screens.left.mode;
+  }
+  if (state.screens?.right?.mode && state.screens.right.mode !== "custom") {
+    wingRightModeSelect.value = state.screens.right.mode;
+  }
+  if (state.aspectMode) aspectMainSelect.value = state.aspectMode;
+  if (state.wingAspectMode) aspectWingSelect.value = state.wingAspectMode;
+
+  renderAudioTracks(state.audioTracks ?? [], state.activeAudioName ?? "");
   renderSlidesStrip(state.slideCount ?? 0, state.slideIndex ?? 0, state.hiddenSlides ?? [], isVideo);
   renderQueue(state.queue ?? [], state.activeQueueIndex ?? -1);
+}
+
+function renderAudioTracks(tracks, activeName) {
+  audioWrapEl.classList.toggle("hidden", tracks.length === 0);
+  audioCountEl.textContent = String(tracks.length);
+  audioListEl.replaceChildren();
+  tracks.forEach((trackName, idx) => {
+    const isActive = trackName === activeName;
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = `remote-queue-item${isActive ? " is-active" : ""}`;
+    const num = document.createElement("span");
+    num.className = "remote-queue-idx";
+    num.textContent = String(idx + 1).padStart(2, "0");
+    const name = document.createElement("span");
+    name.className = "remote-queue-name";
+    name.textContent = trackName.replace(/\.(mp3|wav|ogg|m4a|aac|flac)$/i, "");
+    button.append(num, name);
+    if (isActive) {
+      const tag = document.createElement("span");
+      tag.className = "remote-queue-active";
+      tag.textContent = "ACTIVE";
+      button.append(tag);
+    }
+    button.addEventListener("click", () => sendCommand("audio-play-track", { name: trackName }));
+    audioListEl.append(button);
+  });
 }
 
 function renderSlidesStrip(slideCount, activeSlideIndex, hiddenList, isVideo) {
@@ -222,7 +283,32 @@ videoToggleButton.addEventListener("click", () => sendCommand("video-toggle"));
 prevButton.addEventListener("click", () => sendCommand("prev"));
 nextButton.addEventListener("click", () => sendCommand("next"));
 firstButton.addEventListener("click", () => sendCommand("first"));
+skipEffectsButton.addEventListener("click", () => sendCommand("skip-effects"));
 autoplayButton.addEventListener("click", () => sendCommand("toggle-autoplay"));
 musicButton.addEventListener("click", () => sendCommand("toggle-music"));
+fadeButton.addEventListener("click", () => sendCommand("audio-fade"));
+muteButton.addEventListener("click", () => sendCommand("audio-mute"));
+function bindWingScreenButton(button, role) {
+  let lastTap = 0;
+  button.addEventListener("click", () => {
+    const now = Date.now();
+    if (now - lastTap < 350) {
+      lastTap = 0;
+      sendCommand("screen-close", { role });
+      return;
+    }
+    lastTap = now;
+    sendCommand("screen-open", { role });
+  });
+}
+
+bindWingScreenButton(screenLeftBtn, "left");
+screenMainBtn.addEventListener("click", () => sendCommand("screen-open", { role: "main" }));
+bindWingScreenButton(screenRightBtn, "right");
+presentAllBtn.addEventListener("click", () => sendCommand("present-all"));
+wingLeftModeSelect.addEventListener("change", () => sendCommand("wing-mode", { role: "left", mode: wingLeftModeSelect.value }));
+wingRightModeSelect.addEventListener("change", () => sendCommand("wing-mode", { role: "right", mode: wingRightModeSelect.value }));
+aspectMainSelect.addEventListener("change", () => sendCommand("aspect-main", { mode: aspectMainSelect.value }));
+aspectWingSelect.addEventListener("change", () => sendCommand("aspect-wing", { mode: aspectWingSelect.value }));
 queuePrevButton.addEventListener("click", () => sendCommand("queue-prev"));
 queueNextButton.addEventListener("click", () => sendCommand("queue-next"));

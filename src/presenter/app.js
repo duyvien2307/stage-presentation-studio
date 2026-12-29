@@ -1,11 +1,11 @@
 import QRCode from "qrcode";
-import { playSlideTransition, readSlideTransition } from "./presentation-effects.js";
+import { playSlideTransition, readSlideTransition } from "../effects/presentation-effects.js";
 import {
   applySlideAnimation,
   readSlideAnimationsForSlide,
   resetSlideAnimations,
   restoreSlideAnimationProgress
-} from "./slide-animations.js";
+} from "../effects/slide-animations.js";
 
 const contentInput = document.querySelector("#content-file");
 const musicInput = document.querySelector("#music-file");
@@ -28,6 +28,7 @@ const fileName = document.querySelector("#file-name");
 const slideCounter = document.querySelector("#slide-counter");
 const previousButton = document.querySelector("#previous-slide");
 const nextButton = document.querySelector("#next-slide");
+const skipEffectsButton = document.querySelector("#skip-effects");
 const connectAudioFolderButton = document.querySelector("#connect-audio-folder");
 const audioFolderBrowser = document.querySelector("#audio-folder-browser");
 const audioFolderName = document.querySelector("#audio-folder-name");
@@ -42,6 +43,7 @@ const muteButton = document.querySelector("#mute-button");
 const uploadedAudio = document.querySelector("#uploaded-audio");
 const customAudioName = document.querySelector("#custom-audio-name");
 const autoplayToggle = document.querySelector("#autoplay-toggle");
+const renderEngineSelect = document.querySelector("#render-engine-select");
 const aspectRatioSelect = document.querySelector("#aspect-ratio-select");
 const intervalRow = document.querySelector("#interval-row");
 const intervalSelect = document.querySelector("#slide-interval");
@@ -71,14 +73,34 @@ const slideStripDock = document.querySelector("#slide-strip-dock");
 const slideStripCount = document.querySelector("#slide-strip-count");
 const slideStripCollapseButton = document.querySelector("#slide-strip-collapse");
 const slideStrip = document.querySelector("#slide-strip");
+const wingLeftButton = document.querySelector("#wing-left-button");
+const wingRightButton = document.querySelector("#wing-right-button");
+const wingAspectSelect = document.querySelector("#wing-aspect-select");
+const wingLeftModeSelect = document.querySelector("#wing-left-mode");
+const wingRightModeSelect = document.querySelector("#wing-right-mode");
+const wingLeftFileInput = document.querySelector("#wing-left-file");
+const wingRightFileInput = document.querySelector("#wing-right-file");
+const detectScreensButton = document.querySelector("#detect-screens-btn");
+const displayRoutingStatus = document.querySelector("#display-routing-status");
+const displayRoutingList = document.querySelector("#display-routing-list");
+const screenTargetSelects = {
+  left: document.querySelector("#screen-target-left"),
+  main: document.querySelector("#screen-target-main"),
+  right: document.querySelector("#screen-target-right")
+};
 
 let currentFileUrl = null;
 let currentContentFile = null;
 let audioUrl = null;
 let connectedDirectory = null;
 let audioDirectory = null;
-let projectorChannel = null;
-let projectorWindow = null;
+let audioFolderTrackNames = [];
+let detectedDisplays = [];
+const stageScreens = {
+  main: { role: "main", label: "Main screen", button: projectorButton, window: null, channel: null, acked: false, mode: "mirror", customFile: null, targetDisplayIndex: null },
+  left: { role: "left", label: "Left wing", button: wingLeftButton, window: null, channel: null, acked: false, mode: "mirror", customFile: null, targetDisplayIndex: null },
+  right: { role: "right", label: "Right wing", button: wingRightButton, window: null, channel: null, acked: false, mode: "mirror", customFile: null, targetDisplayIndex: null }
+};
 const remoteSessionId = (crypto.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
 let remoteEventSource = null;
 let mediaQueue = [];
@@ -87,12 +109,14 @@ let slideThumbObserver = null;
 let lastVideoSync = 0;
 let pptxModulePromise = null;
 let pptxPreviewer = null;
+let hdSlideUrls = [];
+let hdDeckMeta = null;
 let contentLoadGeneration = 0;
 const PPTX_CACHE_LIMIT = 3;
 const pptxDeckCache = new Map();
 
 function getDeckCacheKey(file) {
-  return `${file.name}:${file.size}:${file.lastModified || 0}`;
+  return `${renderEngineSelect.value}:${file.name}:${file.size}:${file.lastModified || 0}`;
 }
 
 function detachActivePreviewer() {
@@ -144,48 +168,122 @@ function revokeUrl(url) {
   if (url) URL.revokeObjectURL(url);
 }
 
-function sendToProjector(message) {
-  if (!projectorChannel || !projectorWindow || projectorWindow.closed) return;
+function sendToScreen(role, message) {
+  const screenState = stageScreens[role];
+  if (!screenState?.channel || !screenState.window || screenState.window.closed) return;
   try {
-    projectorChannel.postMessage(message);
+    screenState.channel.postMessage(message);
   } catch (error) {
-    console.error("Could not sync the presentation to the projector window.", error);
-    projectorHint.textContent = "Could not share this file with the projector window. Reopen the projector and try again.";
+    console.error(`Could not sync presentation to ${screenState.label}.`, error);
+    projectorHint.textContent = `Could not share this file with ${screenState.label}. Reopen it and try again.`;
     projectorHint.classList.remove("hidden");
   }
 }
 
-function syncContentToProjector() {
+function sendToProjector(message) {
+  if (message?.type === "aspect-ratio") {
+    sendToScreen("main", { type: "aspect-ratio", mode: aspectRatioSelect.value });
+    sendToScreen("left", { type: "aspect-ratio", mode: wingAspectSelect.value });
+    sendToScreen("right", { type: "aspect-ratio", mode: wingAspectSelect.value });
+    return;
+  }
+  sendToScreen("main", message);
+  for (const wingRole of ["left", "right"]) {
+    if (stageScreens[wingRole].mode === "mirror") {
+      sendToScreen(wingRole, message);
+    }
+  }
+}
+
+function syncScreenContent(role) {
+  const screenState = stageScreens[role];
+  if (!screenState?.channel || !screenState.window || screenState.window.closed) return;
+  const aspectMode = role === "main" ? aspectRatioSelect.value : wingAspectSelect.value;
+
+  if (role !== "main" && screenState.mode === "brand") {
+    sendToScreen(role, { type: "content", kind: "brand", aspectMode });
+    return;
+  }
+  if (role !== "main" && screenState.mode === "custom" && screenState.customFile) {
+    const file = screenState.customFile;
+    const lower = file.name.toLowerCase();
+    const kind = lower.endsWith(".pptx") ? "pptx" : (file.type === "video/mp4" || lower.endsWith(".mp4")) ? "mp4" : "image";
+    sendToScreen(role, {
+      type: "content",
+      file,
+      kind,
+      slideIndex: 0,
+      animationStep: 0,
+      aspectMode,
+      videoTime: 0,
+      videoPaused: false
+    });
+    return;
+  }
+
   if (!currentContentFile) {
-    sendToProjector({ type: "reset" });
+    sendToScreen(role, { type: "reset" });
+    return;
+  }
+  if (hdSlideUrls.length > 0 && hdDeckMeta) {
+    sendToScreen(role, {
+      type: "content",
+      kind: "pptx-hd",
+      slides: hdSlideUrls,
+      width: hdDeckMeta.width,
+      height: hdDeckMeta.height,
+      slideIndex,
+      aspectMode
+    });
     return;
   }
   const isPptx = currentContentFile.name.toLowerCase().endsWith(".pptx");
-  sendToProjector({
+  sendToScreen(role, {
     type: "content",
     file: currentContentFile,
     kind: isPptx ? "pptx" : "mp4",
     slideIndex,
     animationStep,
-    aspectMode: aspectRatioSelect.value,
+    aspectMode,
     transition: slideTransitions[slideIndex] ?? null,
     videoTime: videoPlayer.currentTime || 0,
     videoPaused: videoPlayer.paused
   });
 }
 
+function syncContentToProjector() {
+  syncScreenContent("main");
+  syncScreenContent("left");
+  syncScreenContent("right");
+}
+
+const ASPECT_PRESETS = {
+  "16:9": { ratio: 16 / 9, label: "16:9" },
+  "4:3": { ratio: 4 / 3, label: "4:3" },
+  "4:3-squeeze": { ratio: 4 / 3, label: "4:3 SQUEEZE", squeeze: true },
+  "16:10": { ratio: 16 / 10, label: "16:10" },
+  "1:1": { ratio: 1, label: "1:1" },
+  "21:9": { ratio: 21 / 9, label: "21:9" },
+  "2.35:1": { ratio: 2.35, label: "2.35:1" },
+  "9:16": { ratio: 9 / 16, label: "9:16" },
+  "3:4": { ratio: 3 / 4, label: "3:4" },
+  "2:3": { ratio: 2 / 3, label: "2:3" },
+  "1:2": { ratio: 1 / 2, label: "1:2" }
+};
+
 function applyStageAspectRatio(naturalRatio = naturalStageRatio) {
   naturalStageRatio = naturalRatio > 0 ? naturalRatio : 16 / 9;
   const mode = aspectRatioSelect.value;
-  stageRatio = (mode === "4:3" || mode === "4:3-squeeze") ? 4 / 3 : mode === "16:9" ? 16 / 9 : naturalStageRatio;
+  const preset = ASPECT_PRESETS[mode];
+  stageRatio = preset ? preset.ratio : naturalStageRatio;
+  stage.dataset.aspect = mode;
   stage.style.aspectRatio = mode === "auto" && !currentContentFile ? "" : `${stageRatio}`;
-  videoPlayer.style.objectFit = mode === "4:3-squeeze" ? "fill" : "";
-  const label = mode === "4:3-squeeze" ? "4:3 SQUEEZE"
-    : mode === "4:3" ? "4:3"
-      : mode === "16:9" ? "16:9"
-        : Math.abs(stageRatio - 16 / 9) < 0.02 ? "16:9"
-          : Math.abs(stageRatio - 4 / 3) < 0.02 ? "4:3"
-            : `${stageRatio.toFixed(2)}:1`;
+  videoPlayer.style.objectFit = preset?.squeeze ? "fill" : "";
+  const label = preset
+    ? preset.label
+    : Math.abs(stageRatio - 16 / 9) < 0.02 ? "16:9"
+      : Math.abs(stageRatio - 4 / 3) < 0.02 ? "4:3"
+        : `${stageRatio.toFixed(2)}:1`;
   document.querySelector(".stage-resolution").textContent = label;
   if (document.fullscreenElement) {
     stageFrame.style.width = `${Math.min(window.innerWidth, window.innerHeight * stageRatio)}px`;
@@ -198,6 +296,8 @@ function resetMedia() {
   revokeUrl(currentFileUrl);
   currentFileUrl = null;
   currentContentFile = null;
+  hdSlideUrls = [];
+  hdDeckMeta = null;
   detachActivePreviewer();
   videoPlayer.pause();
   videoPlayer.removeAttribute("src");
@@ -257,6 +357,7 @@ function updateSlideControls() {
     nextButton.setAttribute("aria-label", animationStep < effectCount ? "Play next effect" : "Next slide");
     slideCounter.textContent = isSlides ? `${slideIndex + 1} / ${slideCount}` : "— / —";
   }
+  skipEffectsButton.classList.toggle("hidden", !isSlides || isVideo || hdSlideUrls.length > 0 || animationStep >= effectCount);
   syncRemoteState();
 }
 
@@ -268,16 +369,38 @@ function findNextVisibleSlide(fromIndex, direction) {
   return -1;
 }
 
+function renderHdSlide(index) {
+  const url = hdSlideUrls[index];
+  if (!url) return;
+  let stageBox = pptxContainer.querySelector(".hd-slide-stage");
+  let img = stageBox?.querySelector(".hd-slide-img");
+  if (!stageBox || !img) {
+    stageBox = document.createElement("div");
+    stageBox.className = "hd-slide-stage";
+    img = document.createElement("img");
+    img.className = "hd-slide-img";
+    stageBox.append(img);
+    pptxContainer.replaceChildren(stageBox);
+  }
+  img.style.objectFit = aspectRatioSelect.value === "4:3-squeeze" ? "fill" : "contain";
+  img.src = url;
+  img.alt = `Slide ${index + 1}`;
+}
+
 function jumpToSlide(targetIndex) {
   if (!slideCount) return;
   const clamped = Math.max(0, Math.min(slideCount - 1, targetIndex));
   if (clamped === slideIndex) return;
   slideIndex = clamped;
   animationStep = 0;
-  pptxPreviewer?.renderSingleSlide(slideIndex);
-  resetSlideAnimations(pptxContainer, slideIndex, slideAnimations[slideIndex] ?? []);
-  playSlideTransition(pptxContainer, slideIndex, slideTransitions[slideIndex]);
-  fitCurrentSlide();
+  if (hdSlideUrls.length > 0) {
+    renderHdSlide(slideIndex);
+  } else {
+    pptxPreviewer?.renderSingleSlide(slideIndex);
+    resetSlideAnimations(pptxContainer, slideIndex, slideAnimations[slideIndex] ?? []);
+    playSlideTransition(pptxContainer, slideIndex, slideTransitions[slideIndex]);
+    fitCurrentSlide();
+  }
   updateActiveSlideThumb();
   updateSlideControls();
   sendToProjector({ type: "slide", index: slideIndex, transition: slideTransitions[slideIndex], animationStep });
@@ -306,6 +429,18 @@ function nextPresentationStep() {
   moveSlide(1);
 }
 
+function skipSlideEffects() {
+  if (!slideCount || hdSlideUrls.length > 0) return;
+  const currentAnimations = slideAnimations[slideIndex] ?? [];
+  if (animationStep >= currentAnimations.length) return;
+  animationStep = currentAnimations.length;
+  restoreSlideAnimationProgress(pptxContainer, slideIndex, currentAnimations, animationStep);
+  updateSlideControls();
+  sendToProjector({ type: "animation-step", index: slideIndex, step: animationStep });
+}
+
+skipEffectsButton.addEventListener("click", skipSlideEffects);
+
 function previousPresentationStep() {
   if (!slideCount) return;
   if (animationStep > 0) {
@@ -330,7 +465,7 @@ function fitCurrentSlide() {
     slide.style.transformOrigin = "center center";
     slide.style.transform = `translateX(-50%) scaleX(${scaleX})`;
   } else {
-    slide.style.left = "";
+    slide.style.left = `${Math.max(0, Math.round((rendererWrapper.clientWidth - slide.offsetWidth) / 2))}px`;
     slide.style.transformOrigin = "";
     slide.style.transform = "";
   }
@@ -460,6 +595,25 @@ async function openPowerPoint(file, generation) {
   const cached = pptxDeckCache.get(cacheKey);
   if (cached) {
     cacheDeckEntry(cacheKey, cached);
+    if (cached.engine === "powerpoint") {
+      hdDeckMeta = cached.hdDeckMeta;
+      hdSlideUrls = cached.hdDeckMeta.slides;
+      slideTransitions = [];
+      slideAnimations = [];
+      hiddenSlides = cached.hiddenSlides ?? new Set();
+      applyStageAspectRatio(cached.stageRatio);
+      slideCount = cached.slideCount;
+      slideIndex = hiddenSlides.has(0) ? Math.max(0, findNextVisibleSlide(-1, 1)) : 0;
+      animationStep = 0;
+      buildHdSlideStrip(hdSlideUrls, cached.stageRatio);
+      renderHdSlide(slideIndex);
+      stageLabel.textContent = "POWERPOINT HD READY";
+      setLoading(false);
+      updateSlideControls();
+      syncContentToProjector();
+      if (autoplayToggle.checked) startAutoplay();
+      return;
+    }
     pptxPreviewer = cached.previewer;
     pptxContainer.replaceChildren(cached.slot);
     slideTransitions = cached.slideTransitions;
@@ -491,8 +645,52 @@ async function openPowerPoint(file, generation) {
   }
 
   stageLabel.textContent = "LOADING SLIDES";
-  setLoading(true, "Reading PowerPoint file…");
+  setLoading(true, renderEngineSelect.value === "powerpoint" ? "Rendering with PowerPoint HD…" : "Reading PowerPoint file…");
   try {
+    if (renderEngineSelect.value === "powerpoint") {
+      try {
+        const response = await fetch("/api/pptx/render", {
+          method: "POST",
+          headers: { "Content-Type": "application/octet-stream" },
+          body: file
+        });
+        if (generation !== contentLoadGeneration) return;
+        if (response.ok) {
+          const data = await response.json();
+          if (data?.ok && Array.isArray(data.slides) && data.slides.length > 0) {
+            hdDeckMeta = data;
+            hdSlideUrls = data.slides;
+            slideTransitions = [];
+            slideAnimations = [];
+            hiddenSlides = new Set();
+            const naturalRatio = data.width / data.height;
+            applyStageAspectRatio(naturalRatio);
+            slideCount = data.count;
+            slideIndex = 0;
+            animationStep = 0;
+            buildHdSlideStrip(hdSlideUrls, naturalRatio);
+            renderHdSlide(0);
+            cacheDeckEntry(cacheKey, {
+              engine: "powerpoint",
+              hdDeckMeta: data,
+              hiddenSlides,
+              stageRatio: naturalRatio,
+              slideCount: data.count
+            });
+            stageLabel.textContent = "POWERPOINT HD READY";
+            setLoading(false);
+            updateSlideControls();
+            syncContentToProjector();
+            if (autoplayToggle.checked) startAutoplay();
+            return;
+          }
+        }
+      } catch (err) {
+        console.warn("[pptx-hd] Falling back to Web Preview:", err);
+      }
+      if (generation !== contentLoadGeneration) return;
+      setLoading(true, "Reading PowerPoint file…");
+    }
     await new Promise((resolve) => requestAnimationFrame(resolve));
     if (generation !== contentLoadGeneration) return;
     pptxModulePromise ??= import("pptx-preview");
@@ -696,56 +894,133 @@ nextButton.addEventListener("click", () => {
   nextPresentationStep();
 });
 
-function openProjectorWindow() {
-  if (projectorWindow && !projectorWindow.closed && projectorChannel) {
-    projectorWindow.focus();
-    syncContentToProjector();
+function requestProjectorFullscreen(win) {
+  if (!win || win.closed) return;
+  try {
+    if (!win.document.fullscreenElement) {
+      win.document.documentElement.requestFullscreen().catch(() => {});
+    }
+  } catch {
+    // Some browsers require clicking directly inside the projector window for fullscreen
+  }
+}
+
+function updateScreenButtonsState() {
+  for (const screenState of Object.values(stageScreens)) {
+    const isOpen = Boolean(screenState.window && !screenState.window.closed);
+    screenState.button?.classList.toggle("is-open", isOpen);
+  }
+  syncRemoteState();
+}
+
+function closeScreenWindow(role) {
+  const screenState = stageScreens[role];
+  if (!screenState) return;
+  try {
+    screenState.channel?.close();
+  } catch {
+    // Ignore channel close errors
+  }
+  screenState.channel = null;
+  screenState.acked = false;
+  if (screenState.window && !screenState.window.closed) {
+    screenState.window.close();
+  }
+  screenState.window = null;
+  updateScreenButtonsState();
+}
+
+function openScreenWindow(role, { autoFullscreen = false } = {}) {
+  const screenState = stageScreens[role];
+  if (!screenState) return;
+  if (screenState.window && !screenState.window.closed && screenState.channel) {
+    screenState.window.focus();
+    syncScreenContent(role);
+    if (autoFullscreen) requestProjectorFullscreen(screenState.window);
+    updateScreenButtonsState();
     return;
   }
   if (typeof BroadcastChannel === "undefined") {
     alert("This browser does not support projector sync. Try a recent version of Microsoft Edge or Google Chrome.");
     return;
   }
-  projectorChannel?.close();
+  screenState.channel?.close();
   const channelId = crypto.randomUUID();
-  projectorChannel = new BroadcastChannel(`stage-projector-${channelId}`);
-  projectorChannel.addEventListener("message", ({ data }) => {
+  screenState.acked = false;
+  screenState.channel = new BroadcastChannel(`stage-projector-${channelId}`);
+  screenState.channel.addEventListener("message", ({ data }) => {
     if (data?.type === "projector-ready") {
-      syncContentToProjector();
+      syncScreenContent(role);
+      updateScreenButtonsState();
+    } else if (data?.type === "content-ack") {
+      screenState.acked = true;
+      updateScreenButtonsState();
     } else if (data?.type === "projector-closed") {
-      projectorHint.textContent = "Projector window closed. Choose Projector view to reopen it.";
+      screenState.acked = false;
+      updateScreenButtonsState();
+      projectorHint.textContent = `${screenState.label} closed. Click ${screenState.label} to reopen it.`;
       projectorHint.classList.remove("hidden");
     } else if (data?.type === "projector-visible") {
-      projectorHint.textContent = "Projector window is ready. Move it to the second screen and choose Enter full screen.";
-      projectorHint.classList.remove("hidden");
-    } else if (data?.type === "projector-key") {
-      if (data.action === "next" || data.action === "prev" || data.action === "toggle-video") {
-        if (isVideoActive()) {
-          toggleVideoPlayback();
-        } else if (slideCount) {
-          if (data.action === "prev") previousPresentationStep();
-          else nextPresentationStep();
-        }
-      } else if (data.action === "blackout") {
-        const active = document.body.classList.toggle("is-blackout");
-        sendToProjector({ type: "blackout", active });
-      }
+      updateScreenButtonsState();
     }
   });
   const projectorUrl = new URL("projection.html", location.href);
   projectorUrl.searchParams.set("channel", channelId);
-  projectorWindow = window.open(projectorUrl, "stage-projector", "popup,width=1280,height=800");
-  if (!projectorWindow) {
-    projectorChannel.close();
-    projectorChannel = null;
-    alert("The projector window was blocked. Allow pop-ups for this app, then choose Projector view again.");
+  projectorUrl.searchParams.set("role", role);
+
+  const targetDisplay = Number.isInteger(screenState.targetDisplayIndex)
+    ? detectedDisplays[screenState.targetDisplayIndex]
+    : null;
+  const left = targetDisplay ? targetDisplay.availLeft : (role === "left" ? 0 : role === "right" ? Math.max(0, (screen.availWidth || 1280) - 640) : 0);
+  const top = targetDisplay ? targetDisplay.availTop : 0;
+  const w = targetDisplay ? targetDisplay.availWidth : (role === "main" ? (screen.availWidth || 1280) : 540);
+  const h = targetDisplay ? targetDisplay.availHeight : (screen.availHeight || 800);
+
+  screenState.window = window.open(
+    projectorUrl,
+    `stage-projector-${role}`,
+    `popup,width=${w},height=${h},left=${left},top=${top}`
+  );
+  if (!screenState.window) {
+    screenState.channel.close();
+    screenState.channel = null;
+    alert(`${screenState.label} window was blocked. Allow pop-ups for this app and try again.`);
     return;
   }
-  projectorHint.textContent = "Projector window opened. Move it to the second screen and choose Enter full screen.";
+  screenState.window.addEventListener("load", () => {
+    if (!screenState.acked) syncScreenContent(role);
+    if (autoFullscreen) requestProjectorFullscreen(screenState.window);
+    updateScreenButtonsState();
+  }, { once: true });
+  for (const delay of [250, 650, 1300]) {
+    setTimeout(() => {
+      if (!screenState.acked && screenState.window && !screenState.window.closed) {
+        syncScreenContent(role);
+      }
+      updateScreenButtonsState();
+    }, delay);
+  }
+  screenState.window.focus();
+  updateScreenButtonsState();
+  projectorHint.textContent = `${screenState.label} opened. Move it to its target display and choose Enter full screen.`;
   projectorHint.classList.remove("hidden");
 }
 
-projectorButton.addEventListener("click", openProjectorWindow);
+function openProjectorWindow(options = {}) {
+  openScreenWindow("main", options);
+}
+
+projectorButton.addEventListener("click", () => openScreenWindow("main"));
+wingLeftButton.addEventListener("click", () => openScreenWindow("left"));
+wingRightButton.addEventListener("click", () => openScreenWindow("right"));
+wingLeftButton.addEventListener("dblclick", (event) => {
+  event.preventDefault();
+  closeScreenWindow("left");
+});
+wingRightButton.addEventListener("dblclick", (event) => {
+  event.preventDefault();
+  closeScreenWindow("right");
+});
 
 for (const eventName of ["play", "pause", "seeking", "seeked", "timeupdate"]) {
   videoPlayer.addEventListener(eventName, () => {
@@ -885,7 +1160,9 @@ autoplayToggle.addEventListener("change", () => {
 });
 aspectRatioSelect.addEventListener("change", () => {
   applyStageAspectRatio(naturalStageRatio);
-  if (pptxPreviewer) {
+  if (hdSlideUrls.length > 0) {
+    renderHdSlide(slideIndex);
+  } else if (pptxPreviewer) {
     requestAnimationFrame(() => {
       fitPreviewerToViewport(pptxPreviewer, pptxViewport);
       restoreSlideAnimationProgress(pptxContainer, slideIndex, slideAnimations[slideIndex] ?? [], animationStep);
@@ -893,6 +1170,84 @@ aspectRatioSelect.addEventListener("change", () => {
     });
   }
   sendToProjector({ type: "aspect-ratio", mode: aspectRatioSelect.value });
+});
+
+wingAspectSelect.addEventListener("change", () => {
+  sendToScreen("left", { type: "aspect-ratio", mode: wingAspectSelect.value });
+  sendToScreen("right", { type: "aspect-ratio", mode: wingAspectSelect.value });
+});
+
+function setupWingModeControl(role, modeSelect, fileInput) {
+  modeSelect.addEventListener("change", () => {
+    const mode = modeSelect.value;
+    if (mode === "custom") {
+      fileInput.click();
+      return;
+    }
+    stageScreens[role].mode = mode;
+    syncScreenContent(role);
+    syncRemoteState();
+  });
+  fileInput.addEventListener("change", () => {
+    const file = fileInput.files?.[0];
+    fileInput.value = "";
+    if (!file) {
+      modeSelect.value = stageScreens[role].mode;
+      return;
+    }
+    stageScreens[role].customFile = file;
+    stageScreens[role].mode = "custom";
+    syncScreenContent(role);
+    syncRemoteState();
+  });
+}
+
+setupWingModeControl("left", wingLeftModeSelect, wingLeftFileInput);
+setupWingModeControl("right", wingRightModeSelect, wingRightFileInput);
+
+detectScreensButton.addEventListener("click", async () => {
+  if (typeof window.getScreenDetails !== "function") {
+    displayRoutingStatus.textContent = "Use Chrome/Edge multi-screen or drag windows manually";
+    return;
+  }
+  try {
+    const details = await window.getScreenDetails();
+    detectedDisplays = details.screens || [];
+    displayRoutingStatus.textContent = `${detectedDisplays.length} display${detectedDisplays.length === 1 ? "" : "s"} detected`;
+    displayRoutingList.classList.remove("hidden");
+    for (const [role, select] of Object.entries(screenTargetSelects)) {
+      select.replaceChildren();
+      const autoOpt = document.createElement("option");
+      autoOpt.value = "";
+      autoOpt.textContent = "Auto";
+      select.append(autoOpt);
+      detectedDisplays.forEach((disp, idx) => {
+        const opt = document.createElement("option");
+        opt.value = String(idx);
+        opt.textContent = `${disp.label || `Display ${idx + 1}`} (${disp.width}×${disp.height})`;
+        select.append(opt);
+      });
+      if (detectedDisplays.length >= 3) {
+        const defaultIdx = role === "left" ? 0 : role === "main" ? 1 : 2;
+        select.value = String(defaultIdx);
+        stageScreens[role].targetDisplayIndex = defaultIdx;
+      } else if (detectedDisplays.length === 2 && role === "main") {
+        select.value = "1";
+        stageScreens[role].targetDisplayIndex = 1;
+      }
+      select.onchange = () => {
+        stageScreens[role].targetDisplayIndex = select.value === "" ? null : Number(select.value);
+      };
+    }
+  } catch {
+    displayRoutingStatus.textContent = "Permission denied · drag windows manually";
+  }
+});
+
+renderEngineSelect.addEventListener("change", () => {
+  if (currentContentFile && currentContentFile.name.toLowerCase().endsWith(".pptx")) {
+    openContentFile(currentContentFile, Number.isInteger(activeQueueIndex) && activeQueueIndex >= 0 ? { queueIndex: activeQueueIndex } : {});
+  }
 });
 intervalSelect.addEventListener("change", () => {
   if (autoplayToggle.checked) startAutoplay();
@@ -997,6 +1352,8 @@ async function loadAudioFolder() {
     }
   }
   soundFiles.sort((left, right) => left.entry.name.localeCompare(right.entry.name));
+  audioFolderTrackNames = soundFiles.map(({ entry }) => entry.name);
+  syncRemoteState();
   if (!soundFiles.length) {
     const emptyMessage = document.createElement("p");
     emptyMessage.className = "folder-empty";
@@ -1049,6 +1406,18 @@ document.querySelector("#refresh-audio-folder").addEventListener("click", () => 
     alert("Could not refresh the audio folder. Reconnect it and try again.");
   });
 });
+
+async function playAudioFromFolderByName(name) {
+  if (!audioDirectory) return;
+  try {
+    const handle = await audioDirectory.getFileHandle(name);
+    const file = await handle.getFile();
+    loadAudioFile(file);
+    await playMusic();
+  } catch (error) {
+    console.error("Could not play audio track from folder.", error);
+  }
+}
 
 function loadAudioFile(file) {
   if (!file.type.startsWith("audio/") && !/\.(mp3|wav|ogg|m4a|aac|flac)$/i.test(file.name)) {
@@ -1124,7 +1493,17 @@ async function togglePresentation() {
   if (autoplayToggle.checked) startAutoplay();
 }
 
-presentButton.addEventListener("click", togglePresentation);
+presentButton.addEventListener("click", () => {
+  openScreenWindow("main", { autoFullscreen: true });
+  for (const wingRole of ["left", "right"]) {
+    const wing = stageScreens[wingRole];
+    if (wing.window && !wing.window.closed) {
+      openScreenWindow(wingRole, { autoFullscreen: true });
+    }
+  }
+  updateMusicOnEnter();
+  if (autoplayToggle.checked) startAutoplay();
+});
 
 document.addEventListener("fullscreenchange", () => {
   if (!document.fullscreenElement) {
@@ -1150,64 +1529,31 @@ window.addEventListener("resize", () => {
 
 document.querySelector("#fullscreen-button").addEventListener("click", togglePresentation);
 
-const CLICKER_NEXT_KEYS = new Set(["PageDown", "ArrowRight", "ArrowDown"]);
-const CLICKER_PREV_KEYS = new Set(["PageUp", "ArrowLeft", "ArrowUp", "Backspace"]);
-
 document.addEventListener("keydown", (event) => {
-  const target = event.target;
-  const isTextEntry = target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement;
-  if (isTextEntry) return;
+  if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement) return;
+  const isSelect = event.target instanceof HTMLSelectElement;
+  if (isSelect && event.key !== "PageDown" && event.key !== "PageUp") return;
 
-  const isSelect = target instanceof HTMLSelectElement;
-  const isInteractive = target instanceof HTMLButtonElement || target instanceof HTMLAnchorElement || target instanceof HTMLLabelElement || isSelect;
-
-  if (event.key === "F5") {
-    event.preventDefault();
-    togglePresentation();
-    return;
-  }
-
-  if ((event.key === "." || event.key === "b" || event.key === "B") && !isSelect) {
-    event.preventDefault();
-    const active = document.body.classList.toggle("is-blackout");
-    sendToProjector({ type: "blackout", active });
-    return;
-  }
-
-  if (event.key === "Escape") {
-    document.body.classList.remove("is-presenting", "is-blackout");
-    sendToProjector({ type: "blackout", active: false });
-    return;
-  }
-
-  const isPageNav = event.key === "PageDown" || event.key === "PageUp";
-  if (isSelect && !isPageNav) return;
-
-  const isNext = CLICKER_NEXT_KEYS.has(event.key) || (!isInteractive && (event.key === " " || event.key === "Enter"));
-  const isPrev = CLICKER_PREV_KEYS.has(event.key);
-
-  if (isVideoActive()) {
-    if (isNext || isPrev || (!isInteractive && event.key === " ")) {
+  if (event.key === "ArrowRight" || event.key === "ArrowDown" || event.key === "PageDown" || event.key === " ") {
+    if (slideCount) {
       event.preventDefault();
-      toggleVideoPlayback();
+      nextPresentationStep();
     }
-    return;
-  }
-
-  if (isNext && slideCount) {
-    event.preventDefault();
-    nextPresentationStep();
-  } else if (isPrev && slideCount) {
+  } else if ((event.key === "ArrowLeft" || event.key === "ArrowUp" || event.key === "PageUp") && slideCount) {
     event.preventDefault();
     previousPresentationStep();
+  } else if (event.key === "Escape") {
+    document.body.classList.remove("is-presenting");
   }
 });
 
 window.addEventListener("beforeunload", () => {
   revokeUrl(currentFileUrl);
   revokeUrl(audioUrl);
-  sendToProjector({ type: "presenter-closed" });
-  projectorChannel?.close();
+  for (const role of Object.keys(stageScreens)) {
+    sendToScreen(role, { type: "presenter-closed" });
+    stageScreens[role].channel?.close();
+  }
   remoteEventSource?.close();
 });
 
@@ -1231,6 +1577,16 @@ function syncRemoteState() {
         videoDuration: Math.floor(videoPlayer.duration || 0),
         autoplay: Boolean(autoplayToggle.checked),
         musicPlaying: Boolean(musicPlaying),
+        musicMuted: Boolean(muted),
+        activeAudioName: customAudioName.classList.contains("hidden") ? "" : (customAudioName.textContent || ""),
+        audioTracks: audioFolderTrackNames,
+        aspectMode: aspectRatioSelect.value,
+        wingAspectMode: wingAspectSelect.value,
+        screens: {
+          main: { open: Boolean(stageScreens.main.window && !stageScreens.main.window.closed) },
+          left: { open: Boolean(stageScreens.left.window && !stageScreens.left.window.closed), mode: stageScreens.left.mode },
+          right: { open: Boolean(stageScreens.right.window && !stageScreens.right.window.closed), mode: stageScreens.right.mode }
+        },
         hasContent: Boolean(currentContentFile),
         activeQueueIndex,
         queue: mediaQueue.map((item, index) => ({
@@ -1271,6 +1627,55 @@ function handleRemoteCommand({ action, payload }) {
       videoPlayer.currentTime = Math.min(duration, videoPlayer.currentTime + 10);
     }
     updateSlideControls();
+    return;
+  }
+  if (action === "skip-effects") {
+    skipSlideEffects();
+    return;
+  }
+  if (action === "audio-fade") {
+    fadeOutMusic(1500);
+    return;
+  }
+  if (action === "audio-mute") {
+    muteButton.click();
+    syncRemoteState();
+    return;
+  }
+  if (action === "audio-play-track" && payload?.name) {
+    playAudioFromFolderByName(payload.name);
+    return;
+  }
+  if (action === "screen-open" && payload?.role && stageScreens[payload.role]) {
+    openScreenWindow(payload.role, { autoFullscreen: Boolean(payload.fullscreen) });
+    return;
+  }
+  if (action === "screen-close" && (payload?.role === "left" || payload?.role === "right")) {
+    closeScreenWindow(payload.role);
+    return;
+  }
+  if (action === "present-all") {
+    presentButton.click();
+    return;
+  }
+  if (action === "wing-mode" && (payload?.role === "left" || payload?.role === "right") && (payload?.mode === "mirror" || payload?.mode === "brand")) {
+    stageScreens[payload.role].mode = payload.mode;
+    const select = payload.role === "left" ? wingLeftModeSelect : wingRightModeSelect;
+    select.value = payload.mode;
+    syncScreenContent(payload.role);
+    syncRemoteState();
+    return;
+  }
+  if (action === "aspect-main" && payload?.mode) {
+    aspectRatioSelect.value = payload.mode;
+    aspectRatioSelect.dispatchEvent(new Event("change"));
+    syncRemoteState();
+    return;
+  }
+  if (action === "aspect-wing" && payload?.mode) {
+    wingAspectSelect.value = payload.mode;
+    wingAspectSelect.dispatchEvent(new Event("change"));
+    syncRemoteState();
     return;
   }
   if (action === "slide-jump" && Number.isInteger(payload?.index)) {
@@ -1651,6 +2056,60 @@ function toggleSlideHidden(index) {
     if (target !== -1) jumpToSlide(target);
   }
   updateSlideControls();
+}
+
+function buildHdSlideStrip(urls, ratio) {
+  clearSlideStrip();
+  if (!urls.length) return;
+  slideStripDock.classList.remove("hidden");
+  slideStripCount.textContent = `${urls.length} slide${urls.length === 1 ? "" : "s"}`;
+
+  const thumbW = 148;
+  const thumbH = Math.max(66, Math.min(110, Math.round(thumbW / (ratio || 16 / 9))));
+
+  const fragment = document.createDocumentFragment();
+  for (let i = 0; i < urls.length; i += 1) {
+    const isHidden = hiddenSlides.has(i);
+    const card = document.createElement("button");
+    card.type = "button";
+    card.className = `slide-thumb-card${i === slideIndex ? " is-active" : ""}${isHidden ? " is-hidden-slide" : ""}`;
+    card.dataset.slideIndex = String(i);
+    card.title = "Click to jump · Double-click to hide/show";
+    card.setAttribute("aria-label", `Go to slide ${i + 1}`);
+
+    const frame = document.createElement("div");
+    frame.className = "slide-thumb-frame";
+    frame.style.height = `${thumbH}px`;
+
+    const img = document.createElement("img");
+    img.className = "slide-thumb-img";
+    img.loading = "lazy";
+    img.src = urls[i];
+    img.alt = `Slide ${i + 1}`;
+    frame.append(img);
+
+    const label = document.createElement("span");
+    label.className = "slide-thumb-num";
+    const numText = document.createElement("span");
+    numText.textContent = `Slide ${String(i + 1).padStart(2, "0")}`;
+    const hiddenTag = document.createElement("span");
+    hiddenTag.className = `slide-thumb-hidden-tag${isHidden ? "" : " hidden"}`;
+    hiddenTag.textContent = "HIDDEN";
+    label.append(numText, hiddenTag);
+
+    card.append(frame, label);
+    card.addEventListener("click", () => {
+      if (!hiddenSlides.has(i) && i !== slideIndex) {
+        jumpToSlide(i);
+      }
+    });
+    card.addEventListener("dblclick", (event) => {
+      event.preventDefault();
+      toggleSlideHidden(i);
+    });
+    fragment.append(card);
+  }
+  slideStrip.append(fragment);
 }
 
 function buildSlideStrip(previewer) {
