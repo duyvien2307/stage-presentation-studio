@@ -1,6 +1,6 @@
 # Stage Presentation Studio
 
-A local-first, single-screen presentation studio for PowerPoint decks (`.pptx`), MP4 videos (`.mp4`), and local background audio—with dual-screen projector sync, wireless presenter clicker support, and QR-code phone remote control.
+A local-first, single-screen presentation studio for PowerPoint decks (`.pptx`), PDFs (`.pdf`), images (`.png`, `.jpg`, `.webp`), MP4 videos (`.mp4`), and local background audio—with main & wing projector sync, wireless presenter clicker support, and QR-code phone remote control.
 
 ## Run locally
 
@@ -20,14 +20,19 @@ npm run preview
 
 ## Features
 
-- **PowerPoint slides & effects:** Renders `.pptx` decks locally with `pptx-preview`, supporting common slide transitions (`fade`, `push`, `wipe`, `split`, `zoom`, `wheel`, etc.) and object entrance/exit animations (`fade`, `fly`, `wipe`, `zoom`, `spin`, `appear`). Large decks use an LRU cache and background preloading for fast switching.
-- **Slides column & hide/skip:** Browse slide thumbnails in the left **Slides** column. Click once to jump to a slide, or double-click to hide/unhide it (`HIDDEN` slides are skipped during navigation).
-- **Media sequence (`Slide → Video → Slide`):** Queue multiple `.pptx` and `.mp4` files in the bottom **Media sequence** dock (or load them automatically via **Connect a folder**), reorder items, and switch between slides and videos seamlessly.
-- **Screen aspect modes:** Choose `Auto`, `16:9 Widescreen`, `4:3 Standard`, or `4:3 Squeeze (Horizontal)` to match your projector or LED screen.
-- **Projector view:** Open a dedicated second-screen window synced via `BroadcastChannel`. Fullscreen mode hides all control bars for a clean projection.
-- **Phone remote via QR code:** Click **Phone remote** to display a LAN QR code (`remote.html` over SSE/HTTP). Control slides, effects, video playback, music, and **Media sequence** from your phone; rotate your phone to **landscape** to jump to or double-tap hide slides.
-- **Wireless presenter clicker support:** Supports `PageDown`/`PageUp`, arrow keys, `Enter`/`Space`/`Backspace`, `F5`/`Esc` (fullscreen), and `.`/`B` (blackout screen)—even when the Projector window has focus. During `.mp4` playback, clicker buttons toggle Play/Pause.
+- **PowerPoint, PDF & Image support:** Renders `.pptx` decks locally with `pptx-preview` (or PowerPoint HD on Windows) and `.pdf` documents with `pdfjs-dist`, plus `.png`/`.jpg`/`.webp`/`.gif` images. Supports slide/page thumbnails, double-click `HIDDEN` skip, and object/slide effects.
+- **Media sequence (`Slide → PDF → Image → Video`):** Queue multiple `.pptx`, `.pdf`, image, and `.mp4` files in the bottom **Media sequence** dock (or load them automatically via **Connect a folder**), reorder items, and switch seamlessly.
+- **Video Loop & Remaining Time:** Toggle **Loop** for `.mp4` motion backgrounds and monitor elapsed/remaining time (`-MM:SS`) on both the Presenter and Phone Remote.
+- **Main & Wing Projectors (3-screen stage):** Open dedicated **Main screen**, **Left wing**, and **Right wing** windows synced via `BroadcastChannel`. Wing displays support **Mirror main**, **Brand logo**, **Title banner**, or **Custom file…**, with independent aspect ratios (`16:9`, `4:3`, `4:3 Squeeze`, `16:10`, `1:1`, `21:9`, `2.35:1`, `9:16`, `3:4`, `2:3`, `1:2`).
+- **Freeze & Standby / Custom Logo:** Use **Freeze** to hold the current image on the Main projector while browsing silently on the Presenter, and **Standby** to switch the Main projector to a customizable backdrop/logo (persisted in `localStorage`).
+- **Save / Load Show & F5 Auto-Restore:** Export and import show setups (`.json`) including sequence order, hidden slides, aspect ratios, wing modes, and loop state. Folder handles and the active slide are persisted via `IndexedDB` + `localStorage` to restore automatically after a page reload (`F5`).
+- **Phone remote via QR code:** Click **Phone remote** to display a LAN QR code (`remote.html` over SSE/HTTP). Control slides, effects, video playback/loop, Freeze, Standby, music, screens, and **Media sequence** from your phone or tablet.
+- **Wireless presenter clicker support:** Supports `PageDown`/`PageUp`, arrow keys, `Enter`/`Space`/`Backspace`, and `F5`/`Esc` (fullscreen). During `.mp4` playback, clicker buttons toggle Play/Pause.
 - **Local audio & smooth fade:** Connect an audio folder (**Connect audio folder**) or pick a local audio file (**Add your own audio**), with a **Fade** button (1.5s fade-out) and automatic fade-out when an `.mp4` video starts playing.
+
+## Deployment Note (Vercel / Static Hosting)
+
+The core studio (`index.html` and `projection.html` — local `.pptx`, `.pdf`, images, `.mp4`, audio, Freeze/Standby, and multi-screen `BroadcastChannel` sync) can be deployed as a static Vite build (`npm run build` -> `dist/`). Note that **Phone Remote** (`/api/remote/*` LAN SSE relay) and **PowerPoint HD** (`/api/render-pptx` Windows COM) require running the local Node/Vite server (`npm run dev` or `npm run preview`).
 
 ## Project structure
 
