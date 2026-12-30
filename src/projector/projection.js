@@ -323,31 +323,49 @@ function fitPreviewerToViewport(activePreviewer) {
 }
 
 function renderHdSlide(index, step = animationStep, playTransition = true) {
-  const stepUrls = hdSlideSteps[index];
-  const url = Array.isArray(stepUrls) && stepUrls.length > 1
-    ? (stepUrls[Math.max(0, Math.min(step, stepUrls.length - 1))] || hdSlides[index])
-    : hdSlides[index];
+  const stepEntries = hdSlideSteps[index];
+  const stepItem = Array.isArray(stepEntries) && stepEntries.length > 1
+    ? stepEntries[Math.max(0, Math.min(step, stepEntries.length - 1))]
+    : null;
+  const url = (typeof stepItem === "string" ? stepItem : stepItem?.url) || hdSlides[index];
   if (!url) return;
   let stageBox = pptxContainer.querySelector(".hd-slide-stage");
+  let prevImg = stageBox?.querySelector(".hd-slide-img-prev");
   let img = stageBox?.querySelector(".hd-slide-img");
-  if (!stageBox || !img) {
+  if (!stageBox || !img || !prevImg) {
     stageBox = document.createElement("div");
     stageBox.className = "hd-slide-stage pptx-preview-slide-wrapper-0";
+    prevImg = document.createElement("img");
+    prevImg.className = "hd-slide-img-prev";
+    prevImg.alt = "";
     img = document.createElement("img");
     img.className = "hd-slide-img";
-    stageBox.append(img);
+    stageBox.append(prevImg, img);
     pptxContainer.replaceChildren(stageBox);
   }
-  img.style.objectFit = aspectMode === "4:3-squeeze" ? "fill" : "contain";
+  const fit = aspectMode === "4:3-squeeze" ? "fill" : "contain";
+  prevImg.style.objectFit = fit;
+  img.style.objectFit = fit;
+  if (!playTransition && img.getAttribute("src")) {
+    prevImg.src = img.src;
+    prevImg.classList.remove("hidden");
+  } else {
+    prevImg.removeAttribute("src");
+    prevImg.classList.add("hidden");
+  }
   img.src = url;
   img.alt = `Slide ${index + 1}`;
+  img.classList.remove("is-step-fade", "is-step-wipe", "is-step-zoom");
   if (playTransition) {
-    img.classList.remove("is-step-fade");
     playSlideTransition(pptxContainer, 0, slideTransitions[index] ?? null);
   } else {
-    img.classList.remove("is-step-fade");
-    void img.offsetWidth;
-    img.classList.add("is-step-fade");
+    const effect = typeof stepItem === "object" && stepItem?.effect ? stepItem.effect : "fade";
+    const dur = typeof stepItem === "object" && stepItem?.duration ? stepItem.duration : 280;
+    if (effect !== "appear") {
+      img.style.setProperty("--hd-step-duration", `${dur}ms`);
+      void img.offsetWidth;
+      img.classList.add(effect === "wipe" ? "is-step-wipe" : effect === "zoom" ? "is-step-zoom" : "is-step-fade");
+    }
   }
 }
 

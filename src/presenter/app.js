@@ -128,6 +128,7 @@ let hdSlideUrls = [];
 let hdSlideSteps = [];
 let hdDeckMeta = null;
 let contentLoadGeneration = 0;
+let remoteToken = "";
 let freezeActive = false;
 let standbyActive = false;
 let videoLoop = false;
@@ -460,31 +461,49 @@ function findNextVisibleSlide(fromIndex, direction) {
 }
 
 function renderHdSlide(index, step = animationStep, playTransition = true) {
-  const stepUrls = hdSlideSteps[index];
-  const url = Array.isArray(stepUrls) && stepUrls.length > 1
-    ? (stepUrls[Math.max(0, Math.min(step, stepUrls.length - 1))] || hdSlideUrls[index])
-    : hdSlideUrls[index];
+  const stepEntries = hdSlideSteps[index];
+  const stepItem = Array.isArray(stepEntries) && stepEntries.length > 1
+    ? stepEntries[Math.max(0, Math.min(step, stepEntries.length - 1))]
+    : null;
+  const url = (typeof stepItem === "string" ? stepItem : stepItem?.url) || hdSlideUrls[index];
   if (!url) return;
   let stageBox = pptxContainer.querySelector(".hd-slide-stage");
+  let prevImg = stageBox?.querySelector(".hd-slide-img-prev");
   let img = stageBox?.querySelector(".hd-slide-img");
-  if (!stageBox || !img) {
+  if (!stageBox || !img || !prevImg) {
     stageBox = document.createElement("div");
     stageBox.className = "hd-slide-stage pptx-preview-slide-wrapper-0";
+    prevImg = document.createElement("img");
+    prevImg.className = "hd-slide-img-prev";
+    prevImg.alt = "";
     img = document.createElement("img");
     img.className = "hd-slide-img";
-    stageBox.append(img);
+    stageBox.append(prevImg, img);
     pptxContainer.replaceChildren(stageBox);
   }
-  img.style.objectFit = aspectRatioSelect.value === "4:3-squeeze" ? "fill" : "contain";
+  const fit = aspectRatioSelect.value === "4:3-squeeze" ? "fill" : "contain";
+  prevImg.style.objectFit = fit;
+  img.style.objectFit = fit;
+  if (!playTransition && img.getAttribute("src")) {
+    prevImg.src = img.src;
+    prevImg.classList.remove("hidden");
+  } else {
+    prevImg.removeAttribute("src");
+    prevImg.classList.add("hidden");
+  }
   img.src = url;
   img.alt = `Slide ${index + 1}`;
+  img.classList.remove("is-step-fade", "is-step-wipe", "is-step-zoom");
   if (playTransition) {
-    img.classList.remove("is-step-fade");
     playSlideTransition(pptxContainer, 0, slideTransitions[index] ?? null);
   } else {
-    img.classList.remove("is-step-fade");
-    void img.offsetWidth;
-    img.classList.add("is-step-fade");
+    const effect = typeof stepItem === "object" && stepItem?.effect ? stepItem.effect : "fade";
+    const dur = typeof stepItem === "object" && stepItem?.duration ? stepItem.duration : 280;
+    if (effect !== "appear") {
+      img.style.setProperty("--hd-step-duration", `${dur}ms`);
+      void img.offsetWidth;
+      img.classList.add(effect === "wipe" ? "is-step-wipe" : effect === "zoom" ? "is-step-zoom" : "is-step-fade");
+    }
   }
 }
 
@@ -533,6 +552,10 @@ function nextPresentationStep() {
     }
     updateSlideControls();
     sendToProjector({ type: "animation-step", index: slideIndex, step: animationStep });
+    return;
+  }
+  if (findNextVisibleSlide(slideIndex, 1) === -1 && activeQueueIndex >= 0 && activeQueueIndex < mediaQueue.length - 1) {
+    playQueueItem(activeQueueIndex + 1);
     return;
   }
   moveSlide(1);
@@ -768,9 +791,13 @@ async function openPowerPoint(file, generation) {
   }
 
   stageLabel.textContent = "LOADING SLIDES";
-  setLoading(true, renderEngineSelect.value === "powerpoint" ? "Rendering with PowerPoint HD…" : "Reading PowerPoint file…");
+  const engineMode = renderEngineSelect.value;
+  setLoading(
+    true,
+    engineMode === "powerpoint" ? "Rendering with PowerPoint HD…" : "Reading PowerPoint file…"
+  );
   try {
-    if (renderEngineSelect.value === "powerpoint") {
+    if (engineMode === "powerpoint") {
       try {
         const response = await fetch("/api/pptx/render", {
           method: "POST",
@@ -1404,9 +1431,82 @@ async function loadConnectedFolder() {
   }
 }
 
+const folderFallbackInput = document.createElement("input");
+folderFallbackInput.type = "file";
+folderFallbackInput.webkitdirectory = true;
+folderFallbackInput.multiple = true;
+folderFallbackInput.className = "hidden";
+document.body.append(folderFallbackInput);
+
+folderFallbackInput.addEventListener("change", async () => {
+  const allFiles = Array.from(folderFallbackInput.files ?? []);
+  folderFallbackInput.value = "";
+  if (allFiles.length === 0) return;
+  const firstRel = allFiles[0].webkitRelativePath || "";
+  const rootName = firstRel.split("/")[0] || "Selected folder";
+  folderBrowser.classList.remove("hidden");
+  folderName.textContent = rootName;
+  folderFiles.replaceChildren();
+
+  const mediaExts = new Set(["pptx", "mp4", "pdf", "png", "jpg", "jpeg", "webp", "gif"]);
+  const audioExts = new Set(["mp3", "wav", "ogg", "m4a", "aac", "flac"]);
+  const matched = allFiles
+    .filter((f) => {
+      const ext = f.name.split(".").pop().toLowerCase();
+      return mediaExts.has(ext) || audioExts.has(ext);
+    })
+    .sort((a, b) => a.name.localeCompare(b.name));
+
+  const queueItems = matched
+    .filter((f) => mediaExts.has(f.name.split(".").pop().toLowerCase()))
+    .map((f) => ({
+      id: `folder-${f.name}`,
+      name: f.name,
+      size: f.size,
+      kind: getFileKind(f.name),
+      getFile: async () => f
+    }));
+  if (queueItems.length > 0) {
+    mediaQueue = queueItems;
+    activeQueueIndex = -1;
+    renderMediaQueue();
+  }
+  if (!matched.length) {
+    const emptyMessage = document.createElement("p");
+    emptyMessage.className = "folder-empty";
+    emptyMessage.textContent = "No PPTX, PDF, image, MP4, or audio files found in this folder.";
+    folderFiles.append(emptyMessage);
+    return;
+  }
+  for (const file of matched) {
+    const ext = file.name.split(".").pop().toLowerCase();
+    const button = document.createElement("button");
+    const kind = document.createElement("span");
+    const name = document.createElement("span");
+    button.type = "button";
+    button.className = "folder-file";
+    const isMedia = mediaExts.has(ext);
+    kind.className = `folder-file-kind${isMedia ? "" : " audio-kind"}`;
+    const itemKind = getFileKind(file.name);
+    kind.textContent = itemKind ? itemKind.toUpperCase() : "AUDIO";
+    name.className = "folder-file-name";
+    name.textContent = file.name;
+    button.append(kind, name);
+    button.addEventListener("click", async () => {
+      if (audioExts.has(ext)) {
+        loadAudioFile(file);
+      } else {
+        const queueIndex = mediaQueue.findIndex((item) => item.name === file.name);
+        await openContentFile(file, queueIndex >= 0 ? { queueIndex } : {});
+      }
+    });
+    folderFiles.append(button);
+  }
+});
+
 connectFolderButton.addEventListener("click", async () => {
   if (!window.showDirectoryPicker) {
-    alert("Folder access requires a recent version of Microsoft Edge or Google Chrome. You can still choose individual files.");
+    folderFallbackInput.click();
     return;
   }
   try {
@@ -1417,7 +1517,11 @@ connectFolderButton.addEventListener("click", async () => {
   } catch (error) {
     if (error.name === "AbortError") return;
     console.error("Could not connect to the selected folder.", error);
-    alert("Could not open that folder. Check the browser’s folder access permission and try again.");
+    if (error.name === "SecurityError") {
+      folderFallbackInput.click();
+      return;
+    }
+    alert(`Could not open that folder: ${error?.message || error}`);
   }
 });
 
@@ -1833,13 +1937,21 @@ document.addEventListener("keydown", (event) => {
   if (isSelect && event.key !== "PageDown" && event.key !== "PageUp") return;
 
   if (event.key === "ArrowRight" || event.key === "ArrowDown" || event.key === "PageDown" || event.key === " ") {
-    if (slideCount) {
+    if (isVideoActive()) {
+      event.preventDefault();
+      toggleVideoPlayback();
+    } else if (slideCount) {
       event.preventDefault();
       nextPresentationStep();
     }
-  } else if ((event.key === "ArrowLeft" || event.key === "ArrowUp" || event.key === "PageUp") && slideCount) {
-    event.preventDefault();
-    previousPresentationStep();
+  } else if (event.key === "ArrowLeft" || event.key === "ArrowUp" || event.key === "PageUp") {
+    if (isVideoActive()) {
+      event.preventDefault();
+      toggleVideoPlayback();
+    } else if (slideCount) {
+      event.preventDefault();
+      previousPresentationStep();
+    }
   } else if (event.key === "Escape") {
     document.body.classList.remove("is-presenting");
   }
@@ -2049,7 +2161,7 @@ function buildRemoteUrl(hostIp) {
   const port = location.port ? `:${location.port}` : "";
   const protocol = location.protocol || "http:";
   const host = hostIp ? `${hostIp}${port}` : location.host;
-  return `${protocol}//${host}/remote.html?session=${encodeURIComponent(remoteSessionId)}`;
+  return `${protocol}//${host}/remote.html?session=${encodeURIComponent(remoteSessionId)}&token=${encodeURIComponent(remoteToken)}`;
 }
 
 async function openRemoteModal() {
@@ -2060,6 +2172,7 @@ async function openRemoteModal() {
     if (response.ok) {
       const info = await response.json();
       ips = Array.isArray(info.ips) ? info.ips : [];
+      if (info.token) remoteToken = info.token;
     }
   } catch {
     ips = [];
@@ -2677,7 +2790,7 @@ function applyShowSnapshot(snapshot) {
     stageScreens.right.mode = snapshot.wingRightMode;
     syncScreenContent("right");
   }
-  if (snapshot.renderEngine) {
+  if (snapshot.renderEngine && ["powerpoint", "web"].includes(snapshot.renderEngine)) {
     renderEngineSelect.value = snapshot.renderEngine;
   }
   if (typeof snapshot.videoLoop === "boolean") {

@@ -33,12 +33,49 @@ try {
   $count = [int]$pres.Slides.Count
   $transitions = @()
   $steps = @()
+
+  function Map-StepEffect([int]$effType) {
+    switch ($effType) {
+      1   { return "appear" }
+      2   { return "fade" }
+      3   { return "wipe" }
+      4   { return "zoom" }
+      5   { return "wipe" }
+      6   { return "zoom" }
+      8   { return "zoom" }
+      9   { return "fade" }
+      10  { return "fade" }
+      12  { return "fade" }
+      14  { return "wipe" }
+      16  { return "wipe" }
+      17  { return "wipe" }
+      19  { return "wipe" }
+      22  { return "wipe" }
+      23  { return "zoom" }
+      26  { return "zoom" }
+      default { return "fade" }
+    }
+  }
+
+  function Index-ShapeRecursive($shape, $byId, $byName) {
+    try { $byId[[string]$shape.Id] = $shape } catch {}
+    try { $byName[[string]$shape.Name] = $shape } catch {}
+    try {
+      if ([int]$shape.Type -eq 6) {
+        foreach ($child in $shape.GroupItems) {
+          Index-ShapeRecursive $child $byId $byName
+        }
+      }
+    } catch {}
+  }
+
   for ($i = 1; $i -le $count; $i++) {
     $slide = $pres.Slides.Item($i)
     $outFile = Join-Path $OutDir ("slide-$i.png")
     $slide.Export($outFile, "PNG", $exportW, $exportH)
 
     $stepCount = 0
+    $stepEffects = @()
     try {
       $seq = $slide.TimeLine.MainSequence
       if ($seq -and $seq.Count -gt 0) {
@@ -47,11 +84,17 @@ try {
         $entranceKeys = @{}
         for ($e = 1; $e -le $seq.Count; $e++) {
           $eff = $seq.Item($e)
-          $trigger = [int]$eff.Timing.TriggerType
+          $trigger = 1
+          try { $trigger = [int]$eff.Timing.TriggerType } catch {}
           $isExit = $false
           try { $isExit = [bool]$eff.Exit } catch {}
           $effType = 0
           try { $effType = [int]$eff.EffectType } catch {}
+          $effDurMs = 280
+          try {
+            $d = [double]$eff.Timing.Duration
+            if ($d -gt 0 -and $d -le 5) { $effDurMs = [int][Math]::Round($d * 1000) }
+          } catch {}
           $shape = $null
           try { $shape = $eff.Shape } catch {}
           if ($null -eq $shape) { continue }
@@ -61,15 +104,19 @@ try {
           try { $shapeName = [string]$shape.Name } catch {}
           $key = if ($shapeId) { "id:$shapeId" } elseif ($shapeName) { "name:$shapeName" } else { "" }
           if (-not $key) { continue }
-          $isEntrance = (-not $isExit) -and (($effType -ge 1 -and $effType -le 53) -or $effType -eq 150)
+          $isEntrance = (-not $isExit) -and ($effType -lt 54 -or $effType -ge 150)
           if ($isEntrance) {
             $entranceKeys[$key] = $true
           }
           if ($trigger -eq 1 -or $null -eq $currentGroup) {
-            $currentGroup = @()
+            $currentGroup = @{
+              actions = @()
+              effect = (Map-StepEffect $effType)
+              duration = $effDurMs
+            }
             $clickGroups += ,$currentGroup
           }
-          $currentGroup += @{
+          $currentGroup.actions += @{
             id = $shapeId
             name = $shapeName
             key = $key
@@ -83,8 +130,7 @@ try {
             $dupById = @{}
             $dupByName = @{}
             foreach ($ds in $dup.Shapes) {
-              try { $dupById[[string]$ds.Id] = $ds } catch {}
-              try { $dupByName[[string]$ds.Name] = $ds } catch {}
+              Index-ShapeRecursive $ds $dupById $dupByName
             }
             $resolveDupShape = {
               param($id, $name)
@@ -93,7 +139,7 @@ try {
               return $null
             }
             foreach ($grp in $clickGroups) {
-              foreach ($act in $grp) {
+              foreach ($act in $grp.actions) {
                 if ($entranceKeys.ContainsKey($act.key)) {
                   $ds = & $resolveDupShape $act.id $act.name
                   if ($ds) { try { $ds.Visible = 0 } catch {} }
@@ -105,7 +151,7 @@ try {
             $stepIdx = 0
             foreach ($grp in $clickGroups) {
               $stepIdx += 1
-              foreach ($act in $grp) {
+              foreach ($act in $grp.actions) {
                 $ds = & $resolveDupShape $act.id $act.name
                 if ($ds) {
                   try {
@@ -116,6 +162,10 @@ try {
               }
               $stepFile = Join-Path $OutDir ("slide-$i-step-$stepIdx.png")
               $dup.Export($stepFile, "PNG", $exportW, $exportH)
+              $stepEffects += @{
+                effect = $grp.effect
+                duration = $grp.duration
+              }
             }
             $stepCount = $clickGroups.Count
           } finally {
@@ -126,8 +176,10 @@ try {
           }
         }
       }
-    } catch {}
-    $steps += $stepCount
+    } catch {
+      [Console]::Error.WriteLine("[slide-$i] step export warning: $($_.Exception.Message)")
+    }
+    $steps += @{ count = $stepCount; effects = $stepEffects }
 
     $tr = $null
     try {
@@ -189,12 +241,13 @@ try {
     $transitions += $tr
   }
   @{
+    version = 2
     width = $w
     height = $h
     count = $count
     transitions = $transitions
     steps = $steps
-  } | ConvertTo-Json -Depth 4 -Compress
+  } | ConvertTo-Json -Depth 5 -Compress
 } finally {
   if ($pres) {
     try { $pres.Close() } catch {}

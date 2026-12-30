@@ -1,5 +1,6 @@
 const query = new URLSearchParams(location.search);
 const sessionId = query.get("session");
+const remoteToken = query.get("token") || "";
 
 const connectionPill = document.querySelector("#connection-pill");
 const connectionText = document.querySelector("#connection-text");
@@ -271,7 +272,7 @@ async function sendCommand(action, payload = null) {
     const response = await fetch("/api/remote/command", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ session: sessionId, action, payload })
+      body: JSON.stringify({ session: sessionId, token: remoteToken, action, payload })
     });
     if (!response.ok) throw new Error("Command failed");
     const result = await response.json();
@@ -287,7 +288,7 @@ if (!sessionId) {
   setConnectionStatus("error", "INVALID QR LINK");
   hintEl.textContent = "Scan the QR code from the Stage presenter screen to connect.";
 } else {
-  const events = new EventSource(`/api/remote/events?session=${encodeURIComponent(sessionId)}&role=remote`);
+  const events = new EventSource(`/api/remote/events?session=${encodeURIComponent(sessionId)}&role=remote&token=${encodeURIComponent(remoteToken)}`);
   events.addEventListener("open", () => {
     setConnectionStatus("connected", "CONNECTED");
   });

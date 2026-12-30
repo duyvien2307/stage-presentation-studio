@@ -141,7 +141,7 @@ function Get-ControllerStatus([bool]$finished = $false, [string]$errorMsg = $nul
   }
 
   return @{
-    ok = ($null -eq $errorMsg)
+    ok = [string]::IsNullOrEmpty($errorMsg)
     state = $state
     slideIndex = $slideIndex
     slideCount = $slideCount
