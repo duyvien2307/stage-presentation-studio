@@ -172,6 +172,9 @@ function renderAudioTracks(tracks, activeName) {
   });
 }
 
+let lastSlideTapIndex = -1;
+let lastSlideTapTime = 0;
+
 function renderSlidesStrip(slideCount, activeSlideIndex, hiddenList, isVideo) {
   const showSlides = !isVideo && slideCount > 0;
   remoteSlidesSection.classList.toggle("hidden", !showSlides);
@@ -183,43 +186,60 @@ function renderSlidesStrip(slideCount, activeSlideIndex, hiddenList, isVideo) {
 
   const hiddenSet = new Set(hiddenList);
   remoteSlidesCountEl.textContent = String(slideCount);
-  remoteSlidesStripEl.replaceChildren();
 
-  let lastTapIndex = -1;
-  let lastTapTime = 0;
+  if (remoteSlidesStripEl.children.length !== slideCount) {
+    remoteSlidesStripEl.replaceChildren();
+    for (let i = 0; i < slideCount; i += 1) {
+      const tile = document.createElement("button");
+      tile.type = "button";
+      tile.className = "remote-slide-tile";
+      tile.dataset.index = String(i);
 
-  for (let i = 0; i < slideCount; i += 1) {
+      const num = document.createElement("strong");
+      num.textContent = String(i + 1).padStart(2, "0");
+      const status = document.createElement("span");
+      tile.append(num, status);
+
+      tile.addEventListener("click", () => {
+        const now = Date.now();
+        if (lastSlideTapIndex === i && now - lastSlideTapTime < 450) {
+          lastSlideTapIndex = -1;
+          lastSlideTapTime = 0;
+          sendCommand("slide-toggle-hide", { index: i });
+          return;
+        }
+        lastSlideTapIndex = i;
+        lastSlideTapTime = now;
+        const currentlyHidden = tile.classList.contains("is-hidden-slide");
+        const currentlyActive = tile.classList.contains("is-active");
+        if (!currentlyHidden && !currentlyActive) {
+          sendCommand("slide-jump", { index: i });
+        }
+      });
+
+      remoteSlidesStripEl.append(tile);
+    }
+  }
+
+  let activeTile = null;
+  Array.from(remoteSlidesStripEl.children).forEach((tile, i) => {
     const isHidden = hiddenSet.has(i);
     const isActive = i === activeSlideIndex;
-    const tile = document.createElement("button");
-    tile.type = "button";
-    tile.className = `remote-slide-tile${isActive ? " is-active" : ""}${isHidden ? " is-hidden-slide" : ""}`;
-
-    const num = document.createElement("strong");
-    num.textContent = String(i + 1).padStart(2, "0");
-    const status = document.createElement("span");
-    status.textContent = isHidden ? "HIDDEN" : isActive ? "ACTIVE" : "SLIDE";
-    tile.append(num, status);
-
-    tile.addEventListener("click", () => {
-      const now = Date.now();
-      if (lastTapIndex === i && now - lastTapTime < 350) {
-        lastTapIndex = -1;
-        lastTapTime = 0;
-        sendCommand("slide-toggle-hide", { index: i });
-        return;
-      }
-      lastTapIndex = i;
-      lastTapTime = now;
-      if (!isHidden && !isActive) {
-        sendCommand("slide-jump", { index: i });
-      }
-    });
-
-    remoteSlidesStripEl.append(tile);
-    if (isActive) {
-      tile.scrollIntoView({ behavior: "smooth", block: "nearest", inline: "center" });
+    tile.classList.toggle("is-active", isActive);
+    tile.classList.toggle("is-hidden-slide", isHidden);
+    const status = tile.querySelector("span");
+    if (status) {
+      status.textContent = isHidden ? "HIDDEN" : isActive ? "ACTIVE" : "SLIDE";
     }
+    if (isActive) activeTile = tile;
+  });
+
+  if (activeTile) {
+    const targetLeft = Math.max(
+      0,
+      activeTile.offsetLeft - (remoteSlidesStripEl.clientWidth - activeTile.offsetWidth) / 2
+    );
+    remoteSlidesStripEl.scrollTo({ left: targetLeft, behavior: "smooth" });
   }
 }
 
