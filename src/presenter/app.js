@@ -1925,6 +1925,7 @@ window.addEventListener("resize", () => {
       fitPreviewerToViewport(pptxPreviewer, pptxViewport);
       const currentAnimations = slideAnimations[slideIndex] ?? [];
       restoreSlideAnimationProgress(pptxContainer, slideIndex, currentAnimations, animationStep);
+      fitCurrentSlide();
     });
   }
 });

@@ -55,7 +55,7 @@ function collectTargetsFromRenderedNodes(nodes, path, targets, sortByOrder = fal
     const id = renderedNodeId(node);
     if (id) targets.set(id, elementPath);
     if (Array.isArray(node.nodes) && node.nodes.length > 0) {
-      collectTargetsFromRenderedNodes(node.nodes, elementPath, targets, false);
+      collectTargetsFromRenderedNodes(node.nodes, elementPath, targets, true);
     }
   });
   return ordered.length;
@@ -226,9 +226,20 @@ function clearElementAnimation(element) {
 }
 
 function getAnimationTrigger(cTn) {
-  const nodeType = cTn?.getAttribute("nodeType");
-  if (nodeType === "withEffect") return "withPrevious";
-  if (nodeType === "afterEffect") return "afterPrevious";
+  let cursor = cTn;
+  for (let depth = 0; depth < 8 && cursor; depth += 1) {
+    if (cursor.localName === "seq") break;
+    const targetCTn = cursor.localName === "cTn"
+      ? cursor
+      : cursor.localName === "par"
+        ? Array.from(cursor.children ?? []).find((el) => el.localName === "cTn")
+        : null;
+    const nodeType = targetCTn?.getAttribute("nodeType");
+    if (nodeType === "withEffect") return "withPrevious";
+    if (nodeType === "afterEffect") return "afterPrevious";
+    if (nodeType === "clickEffect") return "click";
+    cursor = cursor.parentElement;
+  }
   return "click";
 }
 
@@ -371,7 +382,7 @@ export function resetSlideAnimations(container, slideIndex, animations) {
       continue;
     }
     clearElementAnimation(element);
-    element.style.visibility = ""; // tạm thời: không ẩn trước đối tượng nào
+    element.style.visibility = initialPhases.get(animation.targetPath.join(".")) === "in" ? "hidden" : "";
   }
 }
 
